@@ -82,6 +82,12 @@ npm run web
 
 DeepSeek 的 `query.intent` 默认是 `plan`，`ask` 只要文字回答，`auto` 可根据需求返回回答或搭配。文字答复包含 `reply` 和空的 `looks`，客户端保留原方案。客户端可传 `history`，最多六对 `user` 和 `assistant` 文本，另传 `current` 表示正在浏览的搭配。历史只作为参考，不会授予衣物访问权限。服务端不保存对话，继续对话仍需逐次确认付费请求。
 
+## 联网搜索
+
+在 `POST /v1/ai/outfits` 传入 `query.webSearch: true` 启用当轮 [DeepSeek 联网工具](https://api-docs.deepseek.com/zh-cn/guides/web_tools/)。客户端会按天气、实时信息等关键词预选开关。API 字段默认为关闭，兼容旧客户端。搜索请求提供服务器本地日期和时区，使用 `deepseek_web_search`，沿用同一次模型请求。该工具与强制 JSON 输出不兼容，联网时以提示词约束输出并执行原有结构、主单品和库存校验。
+
+只有服务商返回完成的检索及可用的 HTTPS 来源时才附带 `web.checkedAt` 和 `web.sources`。优先展示引用链接，最多三个站点，不传回搜索摘要、签名和推理内容。未取得来源时返回明确错误，不自动重试。来源只表明执行过搜索，天气预报仍需核对日期和地点。
+
 ## 男装搭配规则
 
 [规则库](app/style_rules.json)记录原编号、权重和给 DeepSeek 的指南。[评分逻辑](app/aesthetics.py)依据衣物名称、主单品的可见细节和用户需求判断。各维度至多计算一次，符合加分，冲突减分，信息不足或没有适用条件时记零分。数值是首版产品偏好，尚未用用户反馈校准。
@@ -110,7 +116,7 @@ DeepSeek 的 `query.intent` 默认是 `plan`，`ask` 只要文字回答，`auto`
 
 ## 验证
 
-在 Windows 上通过 51 项后端测试、29 项移动端单元测试、TypeScript 和 Ruff 检查。离线、FastAPI 免费规则和模拟模型三种模式均通过手机尺寸的 Chrome 交互回归，iOS 和 Android 已成功导出 Hermes 包。尚未在设备上测试系统安全存储、网络权限或相机。
+在 Windows 上通过 54 项后端测试、31 项移动端单元测试、TypeScript 和 Ruff 检查。离线、FastAPI 免费规则和模拟模型三种模式均通过手机尺寸的 Chrome 交互回归，iOS 和 Android 已成功导出 Hermes 包。尚未在设备上测试系统安全存储、网络权限或相机。
 
 [单次真实响应与检查结果](verification/deepseek-2026-12-18.json)记录了一次 deepseek-flash 请求。耗时 1.734 秒，输入 471、输出 213 tokens。两套均保留鼠尾草绿夹克和黑色防水防滑鞋。模型分别选择象牙白衬衫与炭灰九分西裤、深灰针织衫与海军蓝长裤，排除了大印花、短裤、麂皮鞋和跑鞋。此案例验证了本次约束遵守情况，不能推算总体准确率或图片还原度。
 
@@ -124,6 +130,6 @@ Set-Location D:\OOTD\backend
 
 verify_mobile.py 需要 mobile 已安装 npm 依赖且本机可用 Chrome。它在临时目录建库，启动仅监听本机的 Uvicorn，导出 mobile/dist-api，再用浏览器跑完整交互。验证结束关闭服务，清理临时库，不接触正常使用的数据库。
 
-两种联调请依次执行。带 `--mock-ai` 的脚本注入本地模拟响应，验证识图、更正、两种搭配模式、刷新续聊、收藏恢复、修改画像、试穿确认和版本隔离。预期依次记录 identify、plan、render、ask、ask、render、plan、render、render、render。用新测试图核对主单品参考图与显示像素。取消上传、刷新与翻回已有结果不会增加调用。此流程不调用外部模型，无法验证真实识图准确率或试穿画质。
+两种联调请依次执行。带 `--mock-ai` 的脚本注入本地模拟响应，验证识图、更正、两种搭配模式、刷新续聊、收藏恢复、修改画像、试穿确认、版本隔离、联网切换和来源恢复。预期依次记录 identify、plan、render、ask、ask、render、plan、render、render、render、search。用新测试图核对主单品参考图与显示像素。取消上传、刷新与翻回已有结果不会增加调用。此流程不调用外部模型，无法验证真实识图准确率或试穿画质。
 
 [独立模型验证](live_check.py) 只在手动传入 `--live` 时读取服务端 DEEPSEEK_API_KEY，每次执行最多发出一次 DeepSeek Flash 计费请求，无自动重试。它将 [DeepSeek 适配器](app/deepseek.py) 注入临时 FastAPI 实例，使用全新九件衣物和一个外部主单品，检查两套雨天穿搭。测试不读取用户衣橱，也不调用 Seedream。该脚本独立于上述服务开关。

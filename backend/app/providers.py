@@ -15,6 +15,7 @@ from pydantic import Field, model_validator
 
 from .aesthetics import wearing_tip
 from .models import Garment, Identifier, Model, Request
+from .web_search import WebCompletion, search_evidence
 
 JPEG = "data:image/jpeg;base64,"
 DEEPSEEK_HOST = "api.deepseek.com"
@@ -239,12 +240,18 @@ def _post(host: str, path: str, key: str, body: dict, timeout: int) -> dict:
         conn.close()
 
 
-def chat(key: str, body: dict) -> str:
+def chat(key: str, body: dict) -> str | WebCompletion:
     data = _post(DEEPSEEK_HOST, "/chat/completions", key, body, 55)
     try:
-        content = data["choices"][0]["message"]["content"]
+        message = data["choices"][0]["message"]
+        content = message["content"]
         if not isinstance(content, str):
             raise ProviderFailure
+        if body.get("tools"):
+            evidence = search_evidence(message)
+            if not evidence:
+                raise ProviderFailure("no_search")
+            return WebCompletion(content, evidence)
         return content
     except (KeyError, TypeError, IndexError) as exc:
         raise ProviderFailure from exc
@@ -261,7 +268,7 @@ def render(key: str, body: dict) -> str:
 
 @dataclass(frozen=True)
 class Providers:
-    deepseek: Callable[[dict], str] | None = None
+    deepseek: Callable[[dict], str | WebCompletion] | None = None
     seedream: Callable[[dict], str] | None = None
 
     @classmethod

@@ -247,7 +247,7 @@ export async function recommend(query: Query, deepseek = false) {
   const { draft, session } = get();
   update({ busy: true, draft: '', error: '' });
   try {
-    const { looks, reply } = await stylist.recommend(query, deepseek, session);
+    const { looks, reply, web } = await stylist.recommend(query, deepseek, session);
     if (ticket !== generation) return;
     const id = session?.id ?? String(Date.now());
     if (reply) {
@@ -257,7 +257,7 @@ export async function recommend(query: Query, deepseek = false) {
         looks: [],
         index: 0,
       };
-      record(appendTurn(thread, query.text, deepseek, reply));
+      record(appendTurn(thread, query.text, deepseek, reply, web));
       return;
     }
     if (!looks.length)
@@ -271,6 +271,8 @@ export async function recommend(query: Query, deepseek = false) {
         { query, looks, index: 0, id, deepseek, turns: session?.turns },
         query.text,
         deepseek,
+        undefined,
+        web,
       ),
     );
     // The prompt is transient. History, favorites and paging must never reopen it.

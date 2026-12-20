@@ -24,6 +24,45 @@ import {
 import { fastApi } from '../src/service.ts';
 import { appendTurn, conversationContext, ruleText } from '../src/conversation.ts';
 
+test('天气和实时需求启用搜索，用户提供温度或关闭联网时照常搭配', () => {
+  const q = queryFor('根据杭州明天的天气，从衣橱推荐一套', samples);
+  assert.equal(q.mode, 'closet');
+  assert.equal(q.webSearch, true);
+  assert.equal(queryFor('那上海呢？', samples, undefined, q).webSearch, true);
+  assert.equal(queryFor('明天去北京出差，穿什么合适', samples).webSearch, true);
+  assert.equal(queryFor('搜索最新穿搭趋势', samples).webSearch, true);
+  assert.equal(queryFor('不用联网，杭州天气晴朗', samples).webSearch, false);
+  assert.equal(queryFor('今天25度，上班怎么穿', samples).webSearch, false);
+  assert.equal(queryFor('从我的衣橱里推荐一套', samples).webSearch, false);
+});
+
+test('只将来源留在本机当前对话，不发回历史；无搜索凭据时拒绝联网标记', async (t) => {
+  const q = queryFor('杭州明天会下雨吗？', samples);
+  const web = {
+    checkedAt: '2026-12-20T10:00:00Z',
+    sources: [{ url: 'https://example.org/forecast', title: '天气' }],
+  };
+  const client = fastApi('https://backend.invalid');
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const data = JSON.parse(String(init.body));
+    assert.equal(data.query.webSearch, true);
+    return Response.json({ looks: [], reply: '模拟预报', web: calls++ ? undefined : web });
+  });
+  const result = await client.recommend(q, true);
+  assert.ok('reply' in result);
+  const session = appendTurn(
+    { query: q, id: 'id', index: 0, looks: [] },
+    q.text,
+    true,
+    result.reply,
+    result.web,
+  );
+  assert.deepEqual(session.turns?.[0].web, web);
+  assert.doesNotMatch(JSON.stringify(conversationContext(session)), /forecast/);
+  await assert.rejects(client.recommend(q, true), /可核实的联网来源/);
+});
+
 test('数字套数、中文套数与指代分开处理，追问可改数量', () => {
   const one = queryFor('今天通勤，只生成一套', samples);
   assert.equal(simulate(one).length, 1);

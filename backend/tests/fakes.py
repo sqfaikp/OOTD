@@ -2,7 +2,9 @@ import base64
 import json
 from pathlib import Path
 
+from app.models import WebEvidence, WebSource
 from app.providers import JPEG, Providers
+from app.web_search import WebCompletion
 
 ASSETS = Path(__file__).resolve().parents[2] / "mobile/assets"
 
@@ -23,6 +25,30 @@ def simulated():
                 {"name": "灰色罗纹针织衫", "category": "top", "details": "亨利领，双扣，竖向纹理。"}
             )
         q = json.loads(data)
+        if q["request"] == "根据杭州明天的天气，从衣橱推荐一套":
+            assert body["tools"] == [{"type": "deepseek_web_search"}]
+            assert "response_format" not in body and q["stock"]
+            calls.append("search")
+            return WebCompletion(
+                json.dumps(
+                    {
+                        "looks": [
+                            {
+                                "title": "模拟天气搭配",
+                                "reason": "模拟预报，多云。",
+                                "ids": ["W02", "W01"],
+                            }
+                        ]
+                    }
+                ),
+                WebEvidence(
+                    checkedAt="2026-12-20T10:00:00+00:00",
+                    sources=[
+                        WebSource(title="模拟天气来源", url="https://weather.example.org/forecast")
+                    ],
+                ),
+            )
+        assert "tools" not in body
         if q["request"] == "为什么选这条裤子？":
             calls.append("ask")
             assert "烟灰色锥形裤" in q["current"] and len(q["history"]) == 1

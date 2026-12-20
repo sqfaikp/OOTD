@@ -46,6 +46,7 @@ class Turn(Model):
 
 class Request(Model):
     mode: Literal["closet", "free"]
+    webSearch: bool = Field(default=False, strict=True)
     text: str = Field(default="", max_length=300)
     main: Garment | None = None
     owned: list[Reference] | None = Field(default=None, max_length=500)
@@ -75,7 +76,18 @@ class Look(Model):
     advice: StylingAdvice | None = None
 
 
+class WebSource(Model):
+    url: str
+    title: str
+
+
+class WebEvidence(Model):
+    checkedAt: str
+    sources: list[WebSource] = Field(min_length=1, max_length=3)
+
+
 class Result(Model):
+    web: WebEvidence | None = None
     provider: Literal["rules", "deepseek"]
     looks: list[Look] = Field(max_length=6)
     reply: str | None = Field(default=None, max_length=600)

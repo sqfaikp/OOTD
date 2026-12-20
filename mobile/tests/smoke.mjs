@@ -286,6 +286,23 @@ try {
     await tab('衣橱');
     await visible('4 件');
     const profile = { heightCm: 169, weightKg: 68.5, age: 36, bodyType: '健壮' };
+    await tab('AI 搭配');
+    await button('新对话');
+    await send('根据杭州明天的天气，从衣橱推荐一套');
+    const toggle = page.getByLabel('联网搜索', { exact: true });
+    assert.equal(await toggle.isChecked(), true);
+    await toggle.click();
+    assert.equal(await toggle.isChecked(), false);
+    await toggle.click();
+    await button('确认使用 DeepSeek');
+    await visible('模拟天气搭配');
+    await button('查看联网来源');
+    await visible('weather.example.org');
+    await shot('web-search');
+    await page.reload();
+    await visible('模拟天气搭配');
+    await button('查看联网来源');
+    await visible('weather.example.org');
     assert.deepEqual(submittedProfiles, [
       profile,
       { ...profile, age: 42 },

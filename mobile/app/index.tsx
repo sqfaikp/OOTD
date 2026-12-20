@@ -10,6 +10,8 @@ import {
   Platform,
   ActivityIndicator,
   StyleSheet,
+  Switch,
+  Linking,
 } from 'react-native';
 import { router } from 'expo-router';
 import {
@@ -22,6 +24,7 @@ import {
   type Mode,
   type Query,
   type Session,
+  type WebEvidence,
 } from '../src/domain';
 import { appendTurn, memorySize } from '../src/conversation';
 import { recommend, selectMain, update, useStudio, record } from '../src/store';
@@ -45,11 +48,61 @@ import { Results } from '../src/Results';
 import { isDemo } from '../src/service';
 import { Collection } from '../src/Collection';
 
+function Sources({ web }: { web: WebEvidence }) {
+  const [open, setOpen] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const stamp = new Date(web.checkedAt);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const time =
+    stamp.getFullYear() +
+    '/' +
+    pad(stamp.getMonth() + 1) +
+    '/' +
+    pad(stamp.getDate()) +
+    ' ' +
+    pad(stamp.getHours()) +
+    ':' +
+    pad(stamp.getMinutes());
+  return (
+    <View style={{ gap: 6 }}>
+      <Tap
+        label={open ? '收起联网来源' : '查看联网来源'}
+        onPress={() => setOpen(!open)}
+        style={[s.row, { alignSelf: 'flex-start', minHeight: 36 }]}
+      >
+        <Text style={s.badge}>已联网 · {time}</Text>
+        <Text style={s.muted}>{open ? '收起' : web.sources.length + ' 个来源'}</Text>
+        <Icon name="right" size={14} />
+      </Tap>
+      {open &&
+        web.sources.map((source) => (
+          <Tap
+            key={source.url}
+            label={source.title}
+            style={{ alignItems: 'flex-start', minHeight: 44 }}
+            onPress={() => {
+              if (/^https:\/\//i.test(source.url))
+                void Linking.openURL(source.url).catch(() => setFailed(true));
+            }}
+          >
+            <Text style={s.body} numberOfLines={1}>
+              {source.title} ↗
+            </Text>
+            <Text numberOfLines={1} style={s.muted}>
+              {source.url.split('/')[2]}
+            </Text>
+          </Tap>
+        ))}
+      {open && failed && <Text style={s.muted}>无法打开来源链接。</Text>}
+    </View>
+  );
+}
+
 function Messages({ session, focus }: { session: Session; focus: (y: number) => void }) {
   const turns = session.turns ?? [];
   return (
     <>
-      {turns.map(({ user, assistant, kind, ai }, i) => {
+      {turns.map(({ user, assistant, kind, ai, web }, i) => {
         const latest = i === turns.length - 1;
         return (
           <View
@@ -62,6 +115,7 @@ function Messages({ session, focus }: { session: Session; focus: (y: number) => 
             style={{ gap: 10 }}
           >
             <Text style={[s.notice, { alignSelf: 'flex-end', maxWidth: '90%' }]}>{user}</Text>
+            {web && <Sources web={web} />}
             {(!latest || kind === 'reply') && (
               <View style={{ gap: 4, paddingHorizontal: 2 }}>
                 <Text style={s.muted}>{ai ? 'DeepSeek' : '免费规则'}</Text>
@@ -82,6 +136,7 @@ export default function Home() {
   const [choice, setChoice] = useState<Query>();
   function start(query: Query, deepseek = false) {
     setChoice(undefined);
+    if (!deepseek) query = { ...query, webSearch: false };
     // Only an explicitly selected main item should override the user's original wording.
     void recommend(
       deepseek && query.inferredMain ? { ...query, main: undefined, inferredMain: false } : query,
@@ -102,17 +157,19 @@ export default function Home() {
     text = text.trim();
     if (useStudio.getState().busy || choice || (!text && !mode)) return;
     Keyboard.dismiss();
-    if (!mode && asksAboutGaps(text)) {
+    const query = queryFor(text, owned, main, session?.query, mode, !!session?.turns?.at(-1)?.web);
+    const search = query.webSearch;
+    if (!mode && !search && asksAboutGaps(text)) {
       update({ draft: '', error: '' });
       setAnalysis('gaps');
       return;
     }
-    if (!mode && session?.looks.length && /值得买吗|值不值得买|值得入手吗/.test(text)) {
+    if (!search && !mode && session?.looks.length && /值得买吗|值不值得买|值得入手吗/.test(text)) {
       update({ draft: '', error: '' });
       showPurchase();
       return;
     }
-    if (session?.looks.length && !mode && isItemChange(text) && !session.deepseek) {
+    if (!search && session?.looks.length && !mode && isItemChange(text) && !session.deepseek) {
       try {
         record(appendTurn(changeByText(session, text, owned), text, false));
       } catch (e) {
@@ -131,7 +188,6 @@ export default function Home() {
       update({ error: '想去哪里，或者想穿哪件衣服？可以告诉我场合或风格。' });
       return;
     }
-    const query = queryFor(text, owned, main, session?.query, mode);
     scroll.current?.scrollTo({ y: 0, animated: false });
     query.text = text || (query.mode === 'free' ? preference : '');
     // Direct inventory commands can be answered immediately without a paid model call.
@@ -139,6 +195,7 @@ export default function Home() {
       !mode &&
       query.intent !== 'ask' &&
       requestedMode(text) === 'closet' &&
+      !search &&
       !/DeepSeek|AI/i.test(text);
     if (capabilities.deepseek && !useInventory) setChoice(query);
     else start(query);
@@ -314,6 +371,20 @@ export default function Home() {
                 Math.min(session.turns?.length ?? 0, memorySize) +
                 ' 轮问答和当前搭配的文字信息。'}
           </Text>
+          <View style={s.row}>
+            <View style={s.flex}>
+              <Text style={s.label}>联网搜索</Text>
+              <Text style={s.muted}>
+                仅本轮 DeepSeek 使用，可查天气和实时信息。免费规则不联网。
+              </Text>
+            </View>
+            <Switch
+              accessibilityLabel="联网搜索"
+              trackColor={{ true: ink, false: '#ddd' }}
+              value={!!choice.webSearch}
+              onValueChange={(webSearch) => setChoice({ ...choice, webSearch })}
+            />
+          </View>
           {choice.text && <Text style={s.notice}>{requestText(choice)}</Text>}
           {choice.intent !== 'ask' && main?.uri && capabilities.seedream && (
             <Text style={s.notice}>

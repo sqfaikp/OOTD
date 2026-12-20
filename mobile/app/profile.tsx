@@ -80,6 +80,10 @@ export default function Profile() {
       {panel === 'privacy' && (
         <Sheet title="使用与隐私" close={close}>
           <Text style={s.body}>
+            联网搜索仅用于当前一轮 DeepSeek
+            对话。开启后模型可根据问题搜索公开网页，来源链接和查询时间随对话保存在本机。天气可能变化，请留意预报日期。
+          </Text>
+          <Text style={s.body}>
             画像保存在本机，可在「我的画像」里清除。只有确认试穿才发送已填的身高、体重、体型和年龄。识图和搭配对话不会附带画像。
           </Text>
           <Text style={s.body}>

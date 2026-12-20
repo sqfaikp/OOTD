@@ -61,6 +61,7 @@ def create_app(path: Path, planner: Planner = rules, *, providers: Providers = D
     @api.exception_handler(ProviderFailure)
     async def provider_error(request, exc):
         messages = {
+            "no_search": "本次未取得可核实的联网来源。查天气请写明城市和日期，也可以关闭联网后直接提供气温。",
             "network_denied": "系统禁止后端联网。请在普通 Windows 环境启动 OOTD AI。请求未发出。",
             "unreachable": "后端无法连接模型服务，请检查网络与证书。请求未发出。",
             "interrupted": "连接中断，可能已计费。请先核对用量。",

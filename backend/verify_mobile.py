@@ -61,6 +61,7 @@ def run():
                     "render",
                     "render",
                     "render",
+                    "search",
                 ], calls
                 print("Verified mock calls:", calls)
         finally:

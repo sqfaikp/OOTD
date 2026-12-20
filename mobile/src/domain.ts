@@ -17,6 +17,7 @@ export type Item = {
 };
 export type Mode = 'closet' | 'free';
 export type Query = {
+  webSearch?: boolean;
   mode: Mode;
   main?: Item;
   inferredMain?: boolean;
@@ -36,8 +37,15 @@ export type Version = {
   advice?: StylingAdvice;
 };
 export type Look = Version & { title: string; versions?: Version[]; active?: number };
+export type WebEvidence = { checkedAt: string; sources: { title: string; url: string }[] };
 export type Session = {
-  turns?: { user: string; assistant: string; kind: 'plan' | 'reply'; ai: boolean }[];
+  turns?: {
+    user: string;
+    assistant: string;
+    kind: 'plan' | 'reply';
+    ai: boolean;
+    web?: WebEvidence;
+  }[];
   id: string;
   query: Query;
   looks: Look[];
@@ -210,12 +218,25 @@ export function isQuestion(text: string) {
   );
 }
 
+export function wantsSearch(text: string, previousSearch = false) {
+  if (/不(?:用|要|必|需要?)?(?:再)?(?:联网|搜索|上网)|关闭联网|离线/.test(text)) return false;
+  return (
+    /天气|气温|温度预报|预报|降水|降雨|下雨吗|下雪吗|会下[雨雪]|风力|几度|多少度|查一下|查查|联网|搜索|搜一下|实时|最新|当季流行|流行趋势|weather|forecast/i.test(
+      text,
+    ) ||
+    (!/\d\s*(?:度|℃|°)/.test(text) &&
+      /(?:今天|明天|后天|周末|下周).{1,10}(?:出差|旅行|旅游|怎么穿|穿什么)/.test(text)) ||
+    (previousSearch && /^(那|换到|改成|后天|明天)|呢[？?]?$/.test(text))
+  );
+}
+
 export function queryFor(
   text: string,
   owned: Item[],
   main?: Item,
   previous?: Query,
   explicit?: Mode,
+  searchedLastTurn = previous?.webSearch,
 ): Query {
   const mode = explicit ?? requestedMode(text) ?? previous?.mode ?? 'free';
   const count = requestedCount(text);
@@ -226,6 +247,7 @@ export function queryFor(
     /不要迷彩|避开迷彩|不穿迷彩/.test(text) || (!!previous?.noCamo && !text.includes('可以迷彩'));
   return {
     mode,
+    webSearch: wantsSearch(text, searchedLastTurn),
     count: count ?? (/默认套数|不限套数/.test(text) ? undefined : previous?.count),
     intent: explicit
       ? 'plan'

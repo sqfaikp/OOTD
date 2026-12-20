@@ -1,4 +1,4 @@
-import type { Query, Session } from './domain.ts';
+import type { Query, Session, WebEvidence } from './domain.ts';
 
 export const memorySize = 6;
 
@@ -38,11 +38,18 @@ export function conversationContext(session?: Session) {
   return { history, current };
 }
 
-export function appendTurn(session: Session, user: string, ai: boolean, reply?: string): Session {
+export function appendTurn(
+  session: Session,
+  user: string,
+  ai: boolean,
+  reply?: string,
+  web?: WebEvidence,
+): Session {
   const look = session.looks[session.index];
   const assistant =
     reply || [look.title, look.items.map((i) => i.name).join('、'), look.reason].join(' · ');
   const turn = {
+    ...(web && { web }),
     user: user || (session.query.mode === 'closet' ? '从衣橱搭配' : '生成穿搭'),
     assistant,
     ai,

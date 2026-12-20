@@ -7,6 +7,7 @@ import {
   type Query,
   type Look,
   type Session,
+  type WebEvidence,
 } from './domain.ts';
 import { conversationContext, ruleAnswer, ruleText } from './conversation.ts';
 import type { Profile } from './profile.ts';
@@ -23,7 +24,7 @@ export interface Stylist {
     query: Query,
     deepseek?: boolean,
     session?: Session,
-  ): Promise<{ looks: Look[]; reply?: string }>;
+  ): Promise<{ looks: Look[]; reply?: string; web?: WebEvidence }>;
   identify(image: string): Promise<Identified>;
   tryOn(query: Query, items: Reference[], profile?: Profile): Promise<string>;
 }
@@ -122,29 +123,50 @@ export function fastApi(base: string) {
       const query = {
         text: deepseek ? q.text : q.mode === 'closet' ? requestText(q) : ruleText(q, session),
         count: q.count,
-        ...(deepseek && { intent: q.intent, ...conversationContext(session) }),
+        ...(deepseek && {
+          intent: q.intent,
+          webSearch: !!q.webSearch,
+          ...conversationContext(session),
+        }),
         mode: q.mode,
         noCamo: q.noCamo,
         main: q.main && describe(q.main),
         mainDetails: q.main?.details || '',
         owned: q.mode === 'closet' ? q.owned.map(({ id }) => ({ id })) : [],
       };
-      const result = await request<{ looks: unknown; reply?: string }>(
+      const result = await request<{ looks: unknown; reply?: string; web?: WebEvidence }>(
         deepseek ? 'ai/outfits' : 'outfits',
         'POST',
         deepseek ? { ...consent(), query } : query,
         deepseek ? 70000 : 15000,
       );
+      const web = deepseek && q.webSearch ? result.web : undefined;
+      if (
+        deepseek &&
+        q.webSearch &&
+        (!web ||
+          !Array.isArray(web.sources) ||
+          !web.sources.length ||
+          !Number.isFinite(Date.parse(web.checkedAt)) ||
+          web.sources.some(
+            (s) =>
+              !s ||
+              typeof s.title !== 'string' ||
+              typeof s.url !== 'string' ||
+              !/^https:\/\/[^\s@/]+(?:\/|$)/i.test(s.url),
+          ))
+      )
+        throw new ApiError('本次没有取得可核实的联网来源，已保留原选择。');
       if (
         deepseek &&
         q.intent !== 'plan' &&
         typeof result.reply === 'string' &&
         result.reply.trim()
       ) {
-        return { looks: [], reply: result.reply.trim().slice(0, 600) };
+        return { looks: [], reply: result.reply.trim().slice(0, 600), ...(web && { web }) };
       }
       if (q.intent === 'ask') throw new ApiError('没有收到文字回答，已保留原搭配。');
-      return { looks: verify(result.looks, q) };
+      return { looks: verify(result.looks, q), ...(web && { web }) };
     },
     async identify(image: string) {
       const data = await request<Identified>(
