@@ -27,14 +27,14 @@ export default function Profile() {
           <Row
             icon="heart"
             title="我的收藏"
-            note={favorites.length + ' 套 · 本次运行'}
+            note={favorites.length + ' 套 · 本机保存'}
             onPress={() => setPanel('favorites')}
           />
           <View style={s.divider} />
           <Row
             icon="history"
             title="历史对话"
-            note={history.length + ' 条 · 本次运行'}
+            note={history.length + ' 条 · 本机保存'}
             onPress={() => setPanel('history')}
           />
           <View style={s.divider} />
@@ -79,7 +79,8 @@ export default function Profile() {
             为可移出的测试样品。样片和试穿图均不能用于判断实际尺码。自选照片须手动确认，只有明确保存才加入衣橱。
           </Text>
           <Text style={s.body}>
-            移出衣橱后不再参与新推荐。历史和收藏仅在本次运行中保留。可在系统中清除应用数据以移除所有本地副本。
+            移出衣橱后不再参与新推荐。最近 15
+            条对话、收藏及关联照片和试穿图保存在本机。两份记录可分别清空。清除应用或网站数据会移除本地副本。
           </Text>
         </Sheet>
       )}

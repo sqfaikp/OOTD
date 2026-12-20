@@ -309,10 +309,12 @@ export function Row({
 }
 export function Page({ children }: { children: React.ReactNode }) {
   const warning = useStudio((x) => x.warning);
+  const storageWarning = useStudio((x) => x.storageWarning);
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={s.page}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.flex}>
         {warning ? <Text style={s.notice}>{warning}</Text> : null}
+        {storageWarning ? <Text style={s.notice}>{storageWarning}</Text> : null}
         {children}
       </KeyboardAvoidingView>
     </SafeAreaView>

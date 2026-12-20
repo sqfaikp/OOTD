@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
 import { View, Platform, Text, TextInput } from 'react-native';
 import * as Picker from 'expo-image-picker';
-import { File, Paths } from 'expo-file-system';
 import * as Clipboard from 'expo-clipboard';
 import { categories, type Item, type Category } from './domain';
 import { changeGarment, selectMain, useStudio } from './store';
@@ -26,16 +25,8 @@ export async function pickImage(camera: boolean, category: Category): Promise<It
     : asset.uri;
   return { id: 'photo-' + Date.now(), name: '', category, uri };
 }
-export async function saveToCloset(input: Item) {
-  const item = { ...input };
-  if (Platform.OS !== 'web' && item.uri) {
-    const file = new File(item.uri);
-    const local = new File(Paths.document, item.id + (file.extension || '.jpg'));
-    await file.copy(local);
-    item.uri = local.uri;
-  }
+export async function saveToCloset(item: Item) {
   await changeGarment('create', item);
-
   return item;
 }
 export function usePhoto(target: 'main' | 'closet') {

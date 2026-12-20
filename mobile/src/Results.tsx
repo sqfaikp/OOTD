@@ -56,7 +56,7 @@ function TryOn({ session, close }: { session: Session; close: () => void }) {
         </View>
       ))}
       <Text style={s.muted}>
-        使用虚拟成年模特，效果仅供参考，不能用于判断实际尺码。图片仅在本次会话中保留。
+        使用虚拟成年模特，效果仅供参考，不能用于判断实际尺码。试穿图随对话和收藏保存在本机。
       </Text>
       {error && <Text style={s.notice}>{error}</Text>}
       <View style={s.row}>

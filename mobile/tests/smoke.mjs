@@ -142,6 +142,7 @@ try {
     await visible('色彩呼应');
     await visible('修正后的灰色针织衫');
     await visible('烟灰色锥形裤');
+    await button('收藏这套');
     assert.equal(await page.getByTestId('generated-look').count(), 0);
     await button('AI 试穿当前套');
     await shot('try-consent');
@@ -161,6 +162,10 @@ try {
     await send('为什么选这条裤子？');
     await button('确认使用 DeepSeek');
     await visible('烟灰色和针织衫的灰色相呼应。');
+    await page.reload();
+    await visible('烟灰色和针织衫的灰色相呼应。');
+    await page.getByTestId('generated-look').waitFor();
+    assert.equal(await page.getByText('试穿第 1 套').count(), 0);
     await send('刚才说的颜色适合上班吗？');
     await button('确认使用 DeepSeek');
     await visible('烟灰色适合通勤。');
@@ -169,6 +174,15 @@ try {
         originalRender,
     );
     await shot('chat');
+    await button('新对话');
+    await tab('我的');
+    await button('我的收藏');
+    await button('刚才说的颜色适合上班吗？');
+    await page.getByTestId('generated-look').waitFor();
+    assert.ok(
+      (await page.getByTestId('generated-look').locator('img').getAttribute('src')) ===
+        originalRender,
+    );
     await button('返回选衣');
     await button('从衣橱搭配');
     await button('确认使用 DeepSeek');
@@ -456,6 +470,8 @@ try {
     await visible('4 件');
     await page.setViewportSize({ width: 320, height: 640 });
     await tab('AI 搭配');
+    await visible('深蓝水洗直筒牛仔裤');
+    await button('新对话');
     await button('试试灰色亨利领针织衫');
     await button('生成穿搭');
     await visible('城市工装');
@@ -483,7 +499,7 @@ try {
     await (await added).setFiles('assets/p2.jpg');
     await page.getByLabel('替换单品名称').fill('补录的西裤');
     await button('确认入橱');
-    await button('补录的西裤');
+    await page.getByRole('dialog').getByRole('button', { name: '补录的西裤', exact: true }).click();
     await button('预览修改');
     await visible('版本 2');
     await button('采用此版本');
@@ -524,6 +540,20 @@ try {
     await button('衣橱缺口分析');
     await visible('已确认有合适的鞋履。补录后才能用于搭配。');
     await button('关闭');
+    await tab('我的');
+    await button('历史对话');
+    await button('清空历史');
+    await button('确认清空');
+    await visible('0 条 · 本机保存');
+    await page.reload();
+    await visible('0 条 · 本机保存');
+    await visible('1 套 · 本机保存');
+    await button('我的收藏');
+    await button('清空收藏');
+    await button('确认清空');
+    await visible('0 套 · 本机保存');
+    await page.reload();
+    await visible('0 套 · 本机保存');
     if (backend) {
       for (const operation of [
         'POST sessions',
@@ -535,7 +565,28 @@ try {
       ]) {
         assert.ok(operations.has(operation), operation);
       }
-    } else assert.equal(operations.size, 0);
+    } else {
+      assert.equal(operations.size, 0);
+      // Upgrade a separate installation from the original AsyncStorage schema.
+      const legacy = await browser.newPage();
+      await legacy.addInitScript(() => {
+        if (!localStorage.getItem('ootd.mobile.v1.library.v2'))
+          localStorage.setItem(
+            'ootd.mobile.v1',
+            JSON.stringify({
+              owned: [{ id: 'item-old', category: 'top', name: '升级前的上衣' }],
+              preference: '日系休闲',
+              gapAnswers: {},
+            }),
+          );
+      });
+      await legacy.goto('http://127.0.0.1:' + server.address().port + '/wardrobe');
+      await legacy.getByText('升级前的上衣').waitFor({ timeout: 5000 });
+      assert.equal(await legacy.evaluate(() => localStorage.getItem('ootd.mobile.v1')), null);
+      await legacy.reload();
+      await legacy.getByText('升级前的上衣').waitFor({ timeout: 5000 });
+      await legacy.close();
+    }
     assert.deepEqual(errors, []);
     console.log(
       'PASS: batch edits, swipe comparison, versions, undo, cancel, adoption, wardrobe, exclusions, looks, copy, edit, favorite, navigation, text, photo confirmation, cancel, persistence and removal',
