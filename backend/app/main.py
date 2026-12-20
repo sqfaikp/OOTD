@@ -195,7 +195,19 @@ def create_app(path: Path, planner: Planner = rules, *, providers: Providers = D
         except StaleInventory as exc:
             raise HTTPException(409, "衣橱有变化，请刷新后再试") from exc
         except InvalidPlan as exc:
-            raise HTTPException(502, "推荐未通过单品校验") from exc
+            reasons = {
+                "main_conflict": "推荐与已选主单品冲突。",
+                "incomplete": "推荐缺少上装或下装。",
+                "unknown_stock": "推荐引用了衣橱外的单品。",
+                "duplicate_id": "推荐包含重复单品。",
+                "duplicate_piece": "推荐包含重复品类。",
+                "excluded": "推荐包含已排除的单品。",
+                "intent": "模型未按本次对话要求回答。",
+            }
+            detail = reasons.get(str(exc), "模型没有返回格式正确的搭配清单。")
+            if isinstance(selected, DeepSeekPlanner):
+                detail += "已保留原选择，可改用免费规则或重新描述需求。"
+            raise HTTPException(502, detail) from exc
         except ValueError as exc:
             raise HTTPException(422, "主单品与搭配条件冲突") from exc
 

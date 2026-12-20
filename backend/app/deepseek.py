@@ -2,25 +2,130 @@
 
 import hashlib
 import json
+import logging
+from collections import Counter
 from collections.abc import Callable
 
 from pydantic import Field, ValidationError
 
 from .aesthetics import planner_guide
-from .models import Garment, GarmentFields, Identifier, Item, Look, Model, Request, Result
+from .models import (
+    Category,
+    Garment,
+    GarmentFields,
+    Identifier,
+    Item,
+    Look,
+    Model,
+    Name,
+    Request,
+    Result,
+)
 from .styling import InvalidPlan, as_item
+
+logger = logging.getLogger("uvicorn.error")
 
 
 class Pick(Model):
     title: str
     reason: str
-    ids: list[Identifier] = Field(min_length=2, max_length=4)
+
+
+class ClosetPick(Pick):
+    ids: list[Identifier] = Field(min_length=1, max_length=4)
+
+
+class Inspiration(Pick):
+    items: dict[Category, Name] = Field(min_length=1, max_length=4)
 
 
 class Plan(Model):
-    looks: list[Pick] = Field(default_factory=list, max_length=6)
+    # Parse each candidate separately so a single invalid outfit cannot erase its siblings.
+    looks: list[object] = Field(default_factory=list, max_length=6)
     reply: str | None = Field(default=None, min_length=1, max_length=600)
-    extra: list[Item] = Field(default_factory=list, max_length=12)
+
+
+def output_guide(q: Request) -> str:
+    if q.mode == "closet":
+        return (
+            '只返回 {"looks":[{"title":"风格","reason":"具体理由","ids":["库存编号"]}]}。'
+            "ids 仅填写 stock 中实际存在的编号，缺鞋时不要补鞋。库存不足时少给。"
+        )
+    slots = {"top": "上衣", "bottom": "下装", "footwear": "鞋履"}
+    if q.main:
+        slots.pop(q.main.category, None)
+    example = {
+        "title": "风格",
+        "reason": "具体理由",
+        "items": {k: v + "颜色和款式" for k, v in slots.items()},
+    }
+    return (
+        "只返回以下结构的 JSON："
+        + json.dumps({"looks": [example]}, ensure_ascii=False)
+        + "。items 直接按品类填写具体中文单品名称，每个值为一个字符串，不写编号。"
+        "补齐上衣、下装和鞋履，合适时可加 outerwear 外套。"
+    )
+
+
+def resolve_pick(raw: object, q: Request, catalog: dict[str, Garment]) -> Look:
+    items = [as_item(q.main)] if q.main else []
+    if q.mode == "closet":
+        pick = ClosetPick.model_validate(raw)
+        if len(set(pick.ids)) != len(pick.ids):
+            raise InvalidPlan("duplicate_id")
+        for key in pick.ids:
+            if q.main and key == q.main.id:
+                continue
+            if key not in catalog:
+                raise InvalidPlan("unknown_stock")
+            items.append(as_item(catalog[key]))
+    else:
+        pick = Inspiration.model_validate(raw)
+        for category, name in pick.items.items():
+            if q.main and category == q.main.category:
+                if name != q.main.name:
+                    raise InvalidPlan("main_conflict")
+                continue
+            key = hashlib.sha256((category + ":" + name).encode()).hexdigest()[:20]
+            items.append(Item(id="idea-" + key, name=name, category=category, keyword=name))
+    categories = {item.category for item in items}
+    if len(categories) != len(items) or len({x.id for x in items}) != len(items):
+        raise InvalidPlan("duplicate_piece")
+    if "bottom" not in categories or not categories.intersection({"outerwear", "top"}):
+        raise InvalidPlan("incomplete")
+    if q.noCamo and any("迷彩" in item.name for item in items):
+        raise InvalidPlan("excluded")
+    return Look(title=pick.title, reason=pick.reason, items=items)
+
+
+def parse_plan(raw: str, q: Request, catalog: dict[str, Garment]) -> Result:
+    try:
+        plan = Plan.model_validate_json(raw)
+    except ValidationError as exc:
+        logger.warning("DeepSeek plan format: %s", exc.errors(include_input=False)[0]["type"])
+        raise InvalidPlan("format") from exc
+    if plan.reply and q.intent != "plan" and not plan.looks:
+        return Result(provider="deepseek", looks=[], reply=plan.reply)
+    if q.intent == "ask" or plan.reply or "looks" not in plan.model_fields_set:
+        raise InvalidPlan("intent")
+
+    accepted = []
+    rejected = Counter()
+    for candidate in plan.looks:
+        try:
+            accepted.append(resolve_pick(candidate, q, catalog))
+        except ValidationError as exc:
+            rejected[exc.errors(include_input=False)[0]["type"]] += 1
+        except InvalidPlan as exc:
+            rejected[str(exc)] += 1
+    if rejected:
+        # Log only fixed codes and counts, never prompts, garment names or model text.
+        logger.warning(
+            "DeepSeek %s: accepted=%d rejected=%s", q.mode, len(accepted), dict(rejected)
+        )
+        if not accepted:
+            raise InvalidPlan(rejected.most_common(1)[0][0])
+    return Result(provider="deepseek", looks=accepted)
 
 
 class Identification(GarmentFields):
@@ -66,27 +171,17 @@ class DeepSeekPlanner:
         self.complete = complete
 
     def __call__(self, q: Request, stock: list[Garment]) -> Result:
-        catalog = {x.id: x for x in stock}
-        if q.main:
-            catalog[q.main.id] = q.main
+        catalog = {x.id: x for x in stock if not q.main or x.category != q.main.category}
         data = {
-            "request": q.text,
+            "request": q.text or "请按以下条件生成穿搭。",
             "history": [turn.model_dump() for turn in q.history],
             "current": q.current,
             "count": q.count,
             "mainDetails": q.mainDetails if q.main else "",
             "avoidCamouflage": q.noCamo,
-            "main": q.main.model_dump() if q.main else None,
-            "stock": [x.model_dump() for x in stock],
+            "main": q.main.model_dump(exclude={"id"}) if q.main else None,
+            "stock": [x.model_dump() for x in catalog.values()],
         }
-        scope = (
-            "仅用 stock 里的已有单品和指定主单品搭配，禁止提供 extra。缺鞋时不要补鞋。库存不足时少给。"
-            if q.mode == "closet"
-            else "搭配上装、下装、鞋履。除 main 外的建议单品必须在顶层 extra 数组中逐个定义，"
-            '如 {"id":"n1","name":"黑色低帮帆布鞋","category":"footwear","keyword":"黑色 低帮 帆布鞋"}。'
-            "建议总数不超过12件，跨套重复使用同一件衣服时复用编号。建议编号只允许 n1 到 n12，"
-            "类别只允许 top、bottom、outerwear、footwear，ids 中只引用这些编号和 main.id。"
-        )
         amount = (
             f"只生成{q.count}套不同的搭配，不要额外候选。"
             if q.count
@@ -112,12 +207,12 @@ class DeepSeekPlanner:
                 )
             system = (
                 context
-                + '生成搭配的结构为 {"looks":[{"title":"简短中文风格","reason":"具体理由","ids":["单品编号"]}]}。'
-                "main 非空时每套必须包含它的原编号。每个类别最多一件。每套要有上装或外套以及下装。"
+                + output_guide(q)
+                + "main 非空时，系统已将这件主单品固定在每套中。只返回其余单品，严禁再添加主单品所在品类。"
+                "每个类别最多一件。每套含主单品在内要有上装或外套以及下装。"
                 "按用户要求筛选场合和限制，组合不可重复，不得改变已有衣物的属性或编号。"
-                "无可行方案时返回空数组。每套理由说明具体颜色、版型或材质如何配合，不写打分。建议款名称要含颜色和款式。"
+                '无可行方案时返回 {"looks":[]}。标题不超过20字，理由不超过90字，说明颜色、版型或材质如何配合，不写打分。'
                 + amount
-                + scope
                 + planner_guide()
             )
         body = {
@@ -131,36 +226,4 @@ class DeepSeekPlanner:
                 {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
             ],
         }
-        raw = self.complete(body)
-        try:
-            plan = Plan.model_validate_json(raw)
-            if plan.reply and q.intent != "plan" and not plan.looks and not plan.extra:
-                return Result(provider="deepseek", looks=[], reply=plan.reply)
-            if q.intent == "ask" or plan.reply or "looks" not in plan.model_fields_set:
-                raise InvalidPlan
-            if q.mode == "closet" and plan.extra:
-                raise InvalidPlan
-            parts = {key: as_item(value) for key, value in catalog.items()}
-            for extra in plan.extra:
-                if extra.id in parts or extra.id not in {f"n{i}" for i in range(1, 13)}:
-                    raise InvalidPlan
-                # Provider-local slot numbers repeat across sessions and cannot be favorite IDs.
-                key = hashlib.sha256((extra.category + ":" + extra.name).encode()).hexdigest()[:20]
-                parts[extra.id] = extra.model_copy(update={"id": "idea-" + key})
-            for pick in plan.looks:
-                categories = {parts[key].category for key in pick.ids}
-                if "bottom" not in categories or not categories.intersection({"outerwear", "top"}):
-                    raise InvalidPlan
-            return Result(
-                provider="deepseek",
-                looks=[
-                    Look(
-                        title=p.title,
-                        reason=p.reason,
-                        items=[parts[key] for key in p.ids],
-                    )
-                    for p in plan.looks
-                ],
-            )
-        except (KeyError, ValidationError) as exc:
-            raise InvalidPlan("Invalid structured model response") from exc
+        return parse_plan(self.complete(body), q, catalog)

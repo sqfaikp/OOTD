@@ -32,30 +32,23 @@ def simulated():
             assert q["history"][-1]["assistant"] == "烟灰色和针织衫的灰色相呼应。"
             return json.dumps({"reply": "烟灰色适合通勤。"})
         calls.append("plan")
-        main = q["main"]["id"]
         if q["stock"]:
             return json.dumps(
-                {
-                    "looks": [
-                        {"title": "衣橱测试", "ids": [main, "W01"], "reason": "搭配水洗牛仔裤。"}
-                    ]
-                }
+                {"looks": [{"title": "衣橱测试", "ids": ["W01"], "reason": "搭配水洗牛仔裤。"}]}
             )
         return json.dumps(
             {
-                "extra": [
-                    {
-                        "id": "n1",
-                        "category": "bottom",
-                        "name": "烟灰色锥形裤",
-                        "keyword": "烟灰 锥形裤",
-                    },
-                    {"id": "n2", "category": "bottom", "name": "米白宽腿裤"},
-                    {"id": "n3", "category": "footwear", "name": "白色低帮鞋"},
-                ],
                 "looks": [
-                    {"title": "模拟通勤", "reason": "低饱和度配色。", "ids": [main, "n1", "n3"]},
-                    {"title": "模拟休闲", "reason": "浅色下装。", "ids": [main, "n2", "n3"]},
+                    {
+                        "title": "模拟通勤",
+                        "reason": "低饱和度配色。",
+                        "items": {"bottom": "烟灰色锥形裤", "footwear": "白色低帮鞋"},
+                    },
+                    {
+                        "title": "模拟休闲",
+                        "reason": "浅色下装。",
+                        "items": {"bottom": "米白宽腿裤", "footwear": "白色低帮鞋"},
+                    },
                 ],
             }
         )

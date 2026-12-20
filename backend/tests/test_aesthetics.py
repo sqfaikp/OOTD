@@ -91,11 +91,9 @@ def test_planner_validates_all_then_deduplicates_and_selects_best_three():
     main = garment("bottom", "黑灰迷彩宽松工装长裤")
     names = ["亮蓝大印花短袖", "荧光绿短袖", "蓝色上衣", "纯白合身短袖"]
     data = {
-        "extra": [
-            {"id": f"n{i}", "category": "top", "name": name} for i, name in enumerate(names, 1)
-        ],
         "looks": [
-            {"ids": ["bottom", f"n{i}"], "title": str(i), "reason": "参考"} for i in (1, 1, 2, 3, 4)
+            {"items": {"top": names[i - 1]}, "title": str(i), "reason": "参考"}
+            for i in (1, 1, 2, 3, 4)
         ],
     }
     calls = []
@@ -109,7 +107,10 @@ def test_planner_validates_all_then_deduplicates_and_selects_best_three():
     assert len(calls) == 1 and planner_guide() in calls[0]["messages"][0]["content"]
     assert len(result.looks) == 3 and result.looks[0].title == "4"
     assert len({look.title for look in result.looks}) == 3
-    data["looks"][-1]["ids"] = ["n1", "n2"]
+    data["looks"][-1]["items"] = {"bottom": "替换原裤子", "top": "白色上衣"}
+    filtered = recommend(q, [], DeepSeekPlanner(complete))
+    assert {look.title for look in filtered.looks} == {"1", "2", "3"}
+    data["looks"] = data["looks"][-1:]
     with pytest.raises(InvalidPlan):
         recommend(q, [], DeepSeekPlanner(complete))
 

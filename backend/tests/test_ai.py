@@ -145,6 +145,33 @@ def test_free_recommendation_keeps_main_and_never_sees_inventory(service):
         assert len(c.get("/v1/garments").json()) == 4
 
 
+def test_failed_candidates_explain_the_problem_without_retries_or_model_text(service):
+    calls = []
+
+    def complete(body):
+        calls.append(body)
+        return json.dumps(
+            {
+                "looks": [
+                    {
+                        "title": "private",
+                        "reason": "private",
+                        "items": {"top": "private", "bottom": "private"},
+                    }
+                ]
+            }
+        )
+
+    with service(Providers(deepseek=complete)) as client:
+        sign_in(client)
+        main = {"id": "photo-test", "category": "bottom", "name": "黑灰迷彩抽绳工装长裤"}
+        payload = paid(query={"mode": "free", "main": main})
+        response = client.post("/v1/ai/outfits", json=payload)
+        assert response.status_code == 502
+        assert "主单品冲突" in response.json()["detail"] and "private" not in response.text
+        assert len(calls) == 1
+
+
 def test_seedream_receives_only_selected_references(service):
     bodies = []
 
