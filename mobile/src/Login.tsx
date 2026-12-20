@@ -1,5 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, TextInput, View, type TextInputProps } from 'react-native';
+import {
+  Keyboard,
+  Modal,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+  type TextInputProps,
+} from 'react-native';
 import { Button, Page, Sheet, Tap, gray, ink, line, s } from './ui';
 import { finish, login, sendCode, useAuth, verifyCode, type Verified } from './auth';
 
@@ -96,6 +104,9 @@ export function Login() {
   const [info, setInfo] = useState(false);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  useEffect(() => {
+    if (error) Keyboard.dismiss();
+  }, [error]);
   const seconds =
     cooldown.phone === phone ? Math.max(0, Math.ceil((cooldown.until - now) / 1000)) : 0;
   useEffect(() => {
@@ -124,14 +135,14 @@ export function Login() {
     setSamples(false);
   }
   async function submit(send = false) {
-    if (lock.current) return;
+    if (lock.current || error) return;
     if (!phoneValid(phone)) return setError('请输入正确的 11 位中国大陆手机号。');
     lock.current = true;
     setBusy(true);
     setError('');
     try {
       if (verified) {
-        if (!passwordValid(password)) return setError(passwordHint);
+        if (!passwordValid(password)) return setError('密码格式不正确。' + passwordHint + '。');
         if (confirm !== password) return setError('两次输入的密码不一致。');
         await finish(phone, verified, password, samples);
       } else if (mode === 'password') {
@@ -258,10 +269,8 @@ export function Login() {
                 autoComplete="tel"
                 placeholder="请输入手机号"
                 value={phone}
-                maxLength={11}
                 onChangeText={(x) => {
-                  setPhone(x.replace(/[^0-9]/g, ''));
-                  setError('');
+                  setPhone(x.trim());
                   setCode('');
                   setMock('');
                 }}
@@ -289,7 +298,6 @@ export function Login() {
                         autoComplete="one-time-code"
                         value={code}
                         onChangeText={setCode}
-                        maxLength={6}
                         placeholder="6 位验证码"
                         onSubmitEditing={() => submit()}
                       />
@@ -312,11 +320,6 @@ export function Login() {
                 </>
               )}
             </>
-          )}
-          {!!error && (
-            <Text accessibilityRole="alert" style={s.notice}>
-              {error}
-            </Text>
           )}
           <View style={s.row}>
             <Button
@@ -347,6 +350,31 @@ export function Login() {
           </Tap>
         </View>
       </ScrollView>
+      {!!error && (
+        <Modal transparent animationType="fade" onRequestClose={() => setError('')}>
+          <View style={[s.flex, s.center, { backgroundColor: '#0006', padding: 24 }]}>
+            <View
+              accessibilityViewIsModal
+              style={{
+                width: '100%',
+                maxWidth: 328,
+                backgroundColor: 'white',
+                borderRadius: 20,
+                padding: 22,
+                gap: 14,
+              }}
+            >
+              <Text style={[s.h2, { textAlign: 'center' }]}>提示</Text>
+              <Text accessibilityRole="alert" style={[s.body, { textAlign: 'center' }]}>
+                {error}
+              </Text>
+              <View style={[s.row, { marginTop: 6 }]}>
+                <Button title="知道了" black onPress={() => setError('')} />
+              </View>
+            </View>
+          </View>
+        </Modal>
+      )}
       {info && (
         <Sheet title="账号与隐私说明" close={() => setInfo(false)}>
           <Text style={s.body}>

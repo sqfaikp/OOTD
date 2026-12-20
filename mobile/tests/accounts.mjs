@@ -15,6 +15,14 @@ const text = (name, p = page) => p.getByText(name, { exact: true }).last();
 const click = (name, p = page) => p.getByRole('button', { name, exact: true }).last().click();
 const fill = (name, value, p = page) => p.getByLabel(name, { exact: true }).fill(value);
 const tab = async (name) => text(name).click();
+const dismissError = async (message) => {
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('alert').waitFor();
+  assert.equal(await dialog.getByRole('alert').innerText(), message);
+  await dialog.getByRole('button', { name: '知道了' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+};
+const passwordError = '密码格式不正确。9–15 位，仅限英文字母和数字，且两者都要有。';
 const logout = async () => {
   await click('账号设置');
   await click('退出登录');
@@ -35,6 +43,14 @@ try {
   await text('密码登录').waitFor();
   assert.equal(await text('我的衣橱').count(), 0);
   await page.screenshot({ path: 'dist-api/checks/login.png' });
+  await fill('手机号', '123');
+  await click('登录');
+  await dismissError('请输入正确的 11 位中国大陆手机号。');
+  await fill('手机号', phone);
+  await fill('密码', 'Wrong1234');
+  await click('登录');
+  await dismissError('手机号或密码错误。');
+  assert.equal(await page.getByLabel('手机号', { exact: true }).inputValue(), phone);
   await page.evaluate(async () => {
     const key = Array.from(location.origin, (c) =>
       c.charCodeAt(0).toString(16).padStart(4, '0'),
@@ -100,7 +116,38 @@ try {
   await tab('我的');
   await logout();
   await page.setViewportSize({ width: 320, height: 640 });
-  await register(page, '13900000242', false);
+  await click('注册新账号');
+  await fill('手机号', '139000002421');
+  await click('获取验证码');
+  await dismissError('请输入正确的 11 位中国大陆手机号。');
+  await fill('手机号', '13900000242');
+  await click('获取验证码');
+  const registrationCode = (await page.getByTestId('mock-code').innerText()).match(/\d{6}/)[0];
+  await fill('验证码', '12');
+  await click('登录或注册');
+  await dismissError('请输入 6 位验证码。');
+  await fill('验证码', registrationCode === '000000' ? '000001' : '000000');
+  await click('登录或注册');
+  await dismissError('验证码错误或已失效，请检查后再试。');
+  await fill('验证码', registrationCode);
+  await click('登录或注册');
+  await fill('新密码', '123456789');
+  await click('确认注册');
+  await page.getByRole('alert').waitFor();
+  await page.waitForTimeout(300);
+  const alertBounds = await page.getByRole('alert').boundingBox();
+  assert.ok(alertBounds.y > 180 && alertBounds.y < 360);
+  await page.screenshot({ path: 'dist-api/checks/password-error.png' });
+  await dismissError(passwordError);
+  await fill('新密码', 'Closet1234');
+  await fill('确认密码', 'Closet1235');
+  await click('确认注册');
+  await dismissError('两次输入的密码不一致。');
+  assert.equal(await page.getByLabel('新密码', { exact: true }).inputValue(), 'Closet1234');
+  await fill('确认密码', 'Closet1234');
+  await click('确认注册');
+  await click('跳过');
+  await click('跳过画像');
   await tab('我的');
   await text('0 套 · 本机保存').waitFor();
   await text('0 条 · 本机保存').waitFor();
@@ -144,7 +191,7 @@ try {
     if (reset) {
       await fill('新密码', 'OnlyLetters');
       await click('重置密码并登录');
-      await text('9–15 位，仅限英文字母和数字，且两者都要有').waitFor();
+      await dismissError(passwordError);
       await fill('新密码', 'Style2027');
       await fill('确认密码', 'Style2027');
       await click('重置密码并登录');
