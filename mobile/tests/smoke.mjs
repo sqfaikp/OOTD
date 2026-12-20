@@ -44,6 +44,7 @@ try {
   page.setDefaultTimeout(4000);
   const errors = [];
   const operations = new Set();
+  const submittedProfiles = [];
   page.on('pageerror', (e) => {
     errors.push(e.message);
     console.error(e);
@@ -54,6 +55,9 @@ try {
   });
   page.on('request', (r) => {
     if (r.url().includes('/v1/')) {
+      if (r.url().endsWith('/v1/try-ons')) submittedProfiles.push(r.postDataJSON().profile);
+      else if (/"profile"|"heightCm"|"weightKg"|"bodyType"/.test(r.postData() || ''))
+        errors.push('profile sent outside try-on');
       operations.add(r.method() + ' ' + new URL(r.url()).pathname.split('/')[2]);
       const allowed = testAI && /\/v1\/(garments\/identify|try-ons)$/.test(r.url());
       if (/"uri"|file:/.test(r.postData() || '') || (!allowed && r.postData()?.includes('base64,')))
@@ -119,6 +123,22 @@ try {
   await visible('上传一件单品');
   if (testAI) {
     await visible('AI 试穿已启用');
+    await tab('我的');
+    await button('我的画像');
+    const fill = (label, value) => page.getByLabel(label, { exact: true }).fill(value);
+    await fill('身高', '169');
+    await fill('体重', '68.5');
+    await fill('年龄', '17');
+    await button('健壮');
+    await button('保存画像');
+    await visible('年龄请输入 18–120 岁，请填整数。');
+    await fill('年龄', '36');
+    await shot('profile-editor');
+    await button('保存画像');
+    await visible('169 cm · 68.5 kg · 健壮 · 36 岁');
+    await page.reload();
+    await visible('169 cm · 68.5 kg · 健壮 · 36 岁');
+    await tab('AI 搭配');
     const picked = page.waitForEvent('filechooser');
     await button('从相册选');
     await (await picked).setFiles('assets/knit.jpg');
@@ -145,6 +165,7 @@ try {
     await button('收藏这套');
     assert.equal(await page.getByTestId('generated-look').count(), 0);
     await button('AI 试穿当前套');
+    await visible('本次发送画像 · 169 cm · 68.5 kg · 健壮 · 36 岁');
     await shot('try-consent');
     await button('确认生成一张');
     await page.getByTestId('generated-look').waitFor();
@@ -183,6 +204,32 @@ try {
       (await page.getByTestId('generated-look').locator('img').getAttribute('src')) ===
         originalRender,
     );
+    await tab('我的');
+    await button('我的画像');
+    await fill('年龄', '42');
+    await button('保存画像');
+    await visible('169 cm · 68.5 kg · 健壮 · 42 岁');
+    await tab('AI 搭配');
+    await button('按新画像试穿');
+    await visible('本次发送画像 · 169 cm · 68.5 kg · 健壮 · 42 岁');
+    await button('确认生成一张');
+    await page.getByRole('button', { name: '确认生成一张' }).waitFor({ state: 'hidden' });
+    await button('修改穿搭');
+    await visible('版本 2 · 已采用');
+    await button('上一版本');
+    await visible('原始版本');
+    await button('退出编辑');
+    await tab('我的');
+    await button('我的画像');
+    await button('清除画像');
+    await button('确认清除');
+    await visible('设置身高、体重、体型和年龄');
+    await page.reload();
+    await visible('设置身高、体重、体型和年龄');
+    await tab('AI 搭配');
+    await button('按默认模特试穿');
+    await visible('默认模特 · 约 25 岁 · 175–180 cm · 匀称');
+    await button('取消');
     await button('返回选衣');
     await button('从衣橱搭配');
     await button('确认使用 DeepSeek');
@@ -238,9 +285,17 @@ try {
     assert.equal(await page.getByText(/本机今日剩余|今日次数已用完/).count(), 0);
     await tab('衣橱');
     await visible('4 件');
+    const profile = { heightCm: 169, weightKg: 68.5, age: 36, bodyType: '健壮' };
+    assert.deepEqual(submittedProfiles, [
+      profile,
+      { ...profile, age: 42 },
+      undefined,
+      undefined,
+      undefined,
+    ]);
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: simulated vision, corrections, free and closet AI, consent, version isolation and new upload pixel round-trip',
+      'PASS: simulated vision, AI plans, persisted chat and rendered favorites, profile editing, consent, version isolation and new upload pixel round-trip',
     );
   } else {
     await visible(backend ? '后端模拟' : '本地模拟');

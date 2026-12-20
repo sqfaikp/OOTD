@@ -4,6 +4,7 @@ import { attachTryOn, gaps, preview, type Session, type Item } from './domain';
 import { update, useStudio, toggleFavorite, keyFor, rememberEdit } from './store';
 import { stylist, ApiError } from './service';
 import { referencePhoto } from './references';
+import { describeProfile } from './profile';
 import { images } from './images';
 import { LookPreview, Action, Button, Photo, Tap, s, Sheet, ink } from './ui';
 import { Editor } from './Editor';
@@ -14,6 +15,8 @@ function TryOn({ session, close }: { session: Session; close: () => void }) {
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
   const { items } = session.looks[session.index];
+  const profile = useStudio((s) => s.profile);
+  const revision = useStudio((s) => s.profileRevision);
   async function generate() {
     if (working || locked.current) return;
     locked.current = true;
@@ -22,8 +25,9 @@ function TryOn({ session, close }: { session: Session; close: () => void }) {
     try {
       const parts = [];
       for (const item of items) parts.push({ ...item, image: await referencePhoto(item) });
-      const result = await stylist.tryOn(session.query, parts);
-      if (session === useStudio.getState().session) rememberEdit(attachTryOn(session, result));
+      const result = await stylist.tryOn(session.query, parts, profile);
+      if (session === useStudio.getState().session)
+        rememberEdit(attachTryOn(session, result, revision));
       close();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '无法读取单品照片，请检查原图。');
@@ -42,6 +46,11 @@ function TryOn({ session, close }: { session: Session; close: () => void }) {
       <Text style={s.body}>
         确认后会把以下单品描述和标出的参考图经后端发送至火山方舟 Seedream 5.0
         Flash。仅生成这一套，按量计费。
+      </Text>
+      <Text style={s.notice}>
+        {profile
+          ? '本次发送画像 · ' + describeProfile(profile)
+          : '默认模特 · 约 25 岁 · 175–180 cm · 匀称'}
       </Text>
       {items.map((item) => (
         <View key={item.id} style={s.row}>
@@ -85,6 +94,8 @@ export const Results = memo(function Results({
   const favorites = useStudio((s) => s.favorites);
   const capabilities = useStudio((s) => s.capabilities);
   const promptTryOn = useStudio((s) => s.promptTryOn);
+  const revision = useStudio((s) => s.profileRevision);
+  const canTry = capabilities.seedream && (!rendered || looks[index].renderRevision !== revision);
   const [target, setTarget] = useState<number>();
   const [detail, setDetail] = useState<Item>();
   const [panel, setPanel] = useState<'edit' | 'try'>();
@@ -191,9 +202,14 @@ export const Results = memo(function Results({
           <Text style={s.muted}>本套未匹配到{missing.join('、')}，以右侧衣橱清单为准。</Text>
         )}
       </View>
-      {capabilities.seedream && !rendered && (
+      {canTry && (
         <View style={s.row}>
-          <Button black title="AI 试穿当前套" icon="star" onPress={() => setPanel('try')} />
+          <Button
+            black
+            title={rendered ? (revision ? '按新画像试穿' : '按默认模特试穿') : 'AI 试穿当前套'}
+            icon="star"
+            onPress={() => setPanel('try')}
+          />
         </View>
       )}
       {advice && (
@@ -209,7 +225,7 @@ export const Results = memo(function Results({
           <Text style={s.body}>{advice.tip}</Text>
         </View>
       )}
-      {(promptTryOn || panel === 'try') && !rendered && (
+      {(promptTryOn || panel === 'try') && canTry && (
         <TryOn
           session={session}
           close={() => {

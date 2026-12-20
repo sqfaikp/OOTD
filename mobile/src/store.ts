@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { appendTurn } from './conversation';
 import { localId, pack, unpack, type Library, type Snapshot } from './archive';
 import { readLibrary, writeLibrary } from './libraryStorage';
+import { describeProfile, type Profile } from './profile';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { samples, type Item, type Query, type Session } from './domain';
 import { endpoint, remote, stylist, ApiError, type Capabilities } from './service';
@@ -154,6 +155,14 @@ useStudio.subscribe((state, before) => {
   )
     void persist();
 });
+
+export async function saveProfile(profile?: Profile) {
+  const old = get();
+  if (describeProfile(profile) !== describeProfile(old.profile))
+    update({ profile, profileRevision: profile ? localId() : undefined });
+  await persist();
+  return !get().storageWarning;
+}
 
 export function save(changes: Partial<Pick<Library, 'owned' | 'preference' | 'gapAnswers'>>) {
   const next = { ...get(), ...changes };

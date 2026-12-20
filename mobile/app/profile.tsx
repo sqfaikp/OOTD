@@ -3,11 +3,13 @@ import { ScrollView, View, Text } from 'react-native';
 import { useStudio, save } from '../src/store';
 import { Badge, Icon, Page, Row, s, Sheet } from '../src/ui';
 import { Collection } from '../src/Collection';
+import { ProfileEditor } from '../src/ProfileEditor';
+import { describeProfile } from '../src/profile';
 import { isDemo } from '../src/service';
 
 export default function Profile() {
-  const { favorites, history, preference } = useStudio();
-  const [panel, setPanel] = useState<'history' | 'favorites' | 'privacy' | 'prefs'>();
+  const { favorites, history, preference, profile } = useStudio();
+  const [panel, setPanel] = useState<'history' | 'favorites' | 'privacy' | 'prefs' | 'profile'>();
   const close = () => setPanel(undefined);
   return (
     <Page>
@@ -24,6 +26,13 @@ export default function Profile() {
           </View>
         </View>
         <View style={s.outline}>
+          <Row
+            icon="user"
+            title="我的画像"
+            note={describeProfile(profile) || '设置身高、体重、体型和年龄'}
+            onPress={() => setPanel('profile')}
+          />
+          <View style={s.divider} />
           <Row
             icon="heart"
             title="我的收藏"
@@ -51,6 +60,7 @@ export default function Profile() {
         <Text style={[s.muted, { textAlign: 'center' }]}>OOTD　/　0.1.0</Text>
       </ScrollView>
       {(panel === 'history' || panel === 'favorites') && <Collection kind={panel} close={close} />}
+      {panel === 'profile' && <ProfileEditor close={close} />}
       {panel === 'prefs' && (
         <Sheet title="穿搭偏好" close={close}>
           <Text style={s.muted}>未输入需求时，优先按这个风格生成灵感。</Text>
@@ -69,6 +79,9 @@ export default function Profile() {
       )}
       {panel === 'privacy' && (
         <Sheet title="使用与隐私" close={close}>
+          <Text style={s.body}>
+            画像保存在本机，可在「我的画像」里清除。只有确认试穿才发送已填的身高、体重、体型和年龄。识图和搭配对话不会附带画像。
+          </Text>
           <Text style={s.body}>
             {isDemo
               ? '当前为离线模拟，使用关键词和预设搭配，不会联网识图、生成试穿图或调用付费服务。'

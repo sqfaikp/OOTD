@@ -174,6 +174,42 @@ def test_seedream_receives_only_selected_references(service):
         assert "迷彩" not in bodies[0]["prompt"]
 
 
+def test_try_on_profile_only_affects_the_confirmed_request(service):
+    prompts = []
+
+    def generate(body):
+        prompts.append(body["prompt"])
+        return image("look0")
+
+    with service(Providers(seedream=generate)) as client:
+        sign_in(client)
+        payload = paid(mode="free", items=[KNIT.model_dump(), SAMPLES[0].model_dump()])
+        for invalid in [
+            {"budget": 300},
+            {"heightCm": 0},
+            {"weightKg": -1},
+            {"age": 17},
+            {"age": True},
+            {"age": 20.1},
+            {"weightKg": 65.12},
+            {"bodyType": "自定义指令"},
+        ]:
+            response = client.post("/v1/try-ons", json=payload | {"profile": invalid})
+            assert response.status_code == 422
+        assert not prompts
+        profile = {"heightCm": 169, "weightKg": 68.5, "age": 36, "bodyType": "健壮"}
+        for i, values in enumerate([profile, {"heightCm": 161.5}, {}, None]):
+            request = payload | {"profile": values, "requestId": f"test-profile-{i}"}
+            assert client.post("/v1/try-ons", json=request).status_code == 200
+        assert all(
+            text in prompts[0] for text in ("身高169厘米", "体重68.5公斤", "约36岁", "体型健壮")
+        )
+        assert "身高161.5厘米" in prompts[1] and "健壮" not in prompts[1]
+        for prompt in prompts[:2]:
+            assert all(text not in prompt for text in ("约25岁", "175–180厘米", "身材匀称"))
+        assert prompts[2] == prompts[3] and "身材匀称" in prompts[3]
+
+
 def test_no_retry_or_error_leak(service):
     calls = []
 

@@ -68,7 +68,32 @@ class Part(Garment):
     details: str = Field(default="", max_length=240)
 
 
+class ModelProfile(Model):
+    heightCm: float | None = Field(default=None, ge=80, le=250, multiple_of=0.1, strict=True)
+    weightKg: float | None = Field(default=None, ge=20, le=350, multiple_of=0.1, strict=True)
+    bodyType: Literal["偏瘦", "匀称", "健壮", "微胖", "丰满", "壮实"] | None = None
+    age: int | None = Field(default=None, ge=18, le=120, strict=True)
+
+    def description(self) -> str:
+        if not self.model_dump(exclude_none=True):
+            return "约25岁的成年东亚男模特，身高175–180厘米，身材匀称"
+        parts = ["成年东亚男模特"]
+        if self.age is not None:
+            parts.append(f"约{self.age}岁")
+        if self.heightCm is not None:
+            parts.append(f"身高{self.heightCm:g}厘米")
+        if self.weightKg is not None:
+            parts.append(f"体重{self.weightKg:g}公斤")
+        if self.bodyType:
+            parts.append(f"体型{self.bodyType}")
+        return (
+            "，".join(parts)
+            + "。按以上资料呈现自然的身体比例、轮廓和衣物松量，不刻意拉长腿部或瘦身"
+        )
+
+
 class TryOn(Consent):
+    profile: ModelProfile | None = None
     mode: Literal["free", "closet"]
     mainId: Identifier | None = None
     items: list[Part] = Field(min_length=2, max_length=4)
@@ -132,7 +157,7 @@ def seedream_body(payload: TryOn, stock: list[Garment]) -> dict:
     )
     tip = wearing_tip({p.category: p.name + " " + p.details for p in payload.items})
     prompt = (
-        "生成一张写实的日常穿搭街拍。约25岁的成年东亚男模特，身高175–180厘米，身材匀称，"
+        f"生成一张写实的日常穿搭街拍。{(payload.profile or ModelProfile()).description()}。"
         f"短发清爽，神态自然，肩颈放松，平视站姿，竖幅单人。{framing}"
         "柔和日光、简洁街景。按下方清单穿衣，保留参考单品的颜色、图案、版型、纹理和领口。"
         f"穿法建议：{tip}以实物为准，不改变衣长与裤型，不添加清单外的衣物。"

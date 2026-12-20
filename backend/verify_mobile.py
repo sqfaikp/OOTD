@@ -56,6 +56,7 @@ def run():
                     "render",
                     "ask",
                     "ask",
+                    "render",
                     "plan",
                     "render",
                     "render",

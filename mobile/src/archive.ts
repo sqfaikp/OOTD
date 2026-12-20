@@ -1,7 +1,10 @@
 import type { Item, Session } from './domain.ts';
 import type { GapAnswers } from './shopping.ts';
+import { draftFor, parseProfile, type Profile } from './profile.ts';
 
 export type Library = {
+  profile?: Profile;
+  profileRevision?: string;
   owned: Item[];
   preference: string;
   gapAnswers: GapAnswers;
@@ -21,7 +24,17 @@ export function pack(state: Library, previous?: Snapshot): Snapshot {
   const media = new Map<string, string>();
   const ids = new Map<string, string>();
   previous?.media.forEach((uri, id) => ids.set(uri, id));
-  const data = { owned, preference, gapAnswers, session, favorites, history };
+  const { profile, profileRevision } = state;
+  const data = {
+    owned,
+    preference,
+    gapAnswers,
+    session,
+    favorites,
+    history,
+    profile,
+    profileRevision,
+  };
   const json = JSON.stringify(data, function (key, value) {
     if (key === 'owned' && this !== data) return undefined;
     if (!imageField(key) || !value) return value;
@@ -41,6 +54,7 @@ export function unpack({ json, media }: Snapshot): Library {
     return media.get(value);
   });
   if (![data.owned, data.history, data.favorites].every(Array.isArray)) throw Error('Bad library');
+  data.profile = parseProfile(draftFor(data.profile));
   for (const entry of [
     ...data.history,
     ...data.favorites,

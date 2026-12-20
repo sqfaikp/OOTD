@@ -148,7 +148,13 @@ export function comparePurchase(session: Session, owned: Item[], preference: str
             items.some((y) => x.id === y.id && x.uri === y.uri && x.name === y.name),
           ),
       );
-      return { item, items, rendered: existing?.rendered, ...score(main, item, text, preference) };
+      return {
+        item,
+        items,
+        rendered: existing?.rendered,
+        renderRevision: existing?.renderRevision,
+        ...score(main, item, text, preference),
+      };
     })
     .sort((a, b) => b.points - a.points);
   return { main, category, options, ownedMain: inventory.has(main.id) };
@@ -180,7 +186,7 @@ export function selectPurchasePair(
       query,
       index: 0,
       deepseek: false,
-      looks: [{ ...look, rendered: choice.rendered }],
+      looks: [{ ...look, rendered: choice.rendered, renderRevision: choice.renderRevision }],
     },
     query.text,
     false,

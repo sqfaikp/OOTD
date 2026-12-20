@@ -28,7 +28,13 @@ export type Query = {
   noCamo: boolean;
 };
 export type StylingAdvice = { highlights: string[]; tip: string };
-export type Version = { reason: string; items: Item[]; rendered?: string; advice?: StylingAdvice };
+export type Version = {
+  reason: string;
+  items: Item[];
+  rendered?: string;
+  renderRevision?: string;
+  advice?: StylingAdvice;
+};
 export type Look = Version & { title: string; versions?: Version[]; active?: number };
 export type Session = {
   turns?: { user: string; assistant: string; kind: 'plan' | 'reply'; ai: boolean }[];
@@ -319,7 +325,13 @@ export function preview(items: Item[]) {
 export function versionsOf(look: Look): Version[] {
   return (
     look.versions ?? [
-      { items: look.items, reason: look.reason, rendered: look.rendered, advice: look.advice },
+      {
+        items: look.items,
+        reason: look.reason,
+        rendered: look.rendered,
+        renderRevision: look.renderRevision,
+        advice: look.advice,
+      },
     ]
   );
 }
@@ -366,15 +378,18 @@ export function adoptVersion(session: Session, active: number, owned: Item[]): S
     reason: version.reason,
     advice: version.advice,
     rendered: version.rendered,
+    renderRevision: version.renderRevision,
   });
 }
 
-export function attachTryOn(session: Session, rendered: string): Session {
+export function attachTryOn(session: Session, rendered: string, renderRevision?: string): Session {
   const look = session.looks[session.index];
-  const versions = versionsOf(look).map((v, i) =>
-    i === (look.active ?? 0) ? { ...v, rendered } : v,
-  );
-  return withLook(session, { ...look, rendered, versions });
+  const versions = [...versionsOf(look)];
+  const current = look.active ?? 0;
+  // A new model is a separate version. Keep the previous paid image available.
+  const active = look.rendered ? versions.length : current;
+  versions[active] = { ...versions[current], rendered, renderRevision };
+  return withLook(session, { ...look, rendered, renderRevision, versions, active });
 }
 
 export function replaceItems(session: Session, items: Item[], owned: Item[]) {

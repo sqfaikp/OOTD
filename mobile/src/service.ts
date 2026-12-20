@@ -9,6 +9,7 @@ import {
   type Session,
 } from './domain.ts';
 import { conversationContext, ruleAnswer, ruleText } from './conversation.ts';
+import type { Profile } from './profile.ts';
 
 export type Capabilities = { deepseek: boolean; seedream: boolean };
 type Identified = Pick<Item, 'name' | 'category' | 'details'>;
@@ -24,7 +25,7 @@ export interface Stylist {
     session?: Session,
   ): Promise<{ looks: Look[]; reply?: string }>;
   identify(image: string): Promise<Identified>;
-  tryOn(query: Query, items: Reference[]): Promise<string>;
+  tryOn(query: Query, items: Reference[], profile?: Profile): Promise<string>;
 }
 const unavailable = async (): Promise<never> => {
   throw Error('本版本暂未开放此功能');
@@ -156,7 +157,7 @@ export function fastApi(base: string) {
         throw new ApiError('识别失败，请手动填写。');
       return { name: data.name, category: data.category, details: data.details };
     },
-    async tryOn(q: Query, items: Reference[]) {
+    async tryOn(q: Query, items: Reference[], profile?: Profile) {
       if (q.main?.uri && !items.some((item) => item.id === q.main?.id && item.image)) {
         throw new ApiError('没有读取到主单品照片，请重新选图。未提交试穿。');
       }
@@ -165,6 +166,7 @@ export function fastApi(base: string) {
         'POST',
         {
           ...consent(),
+          profile,
           mode: q.mode,
           mainId: q.main?.id,
           items: items.map(({ id, category, name, details, image }) => ({
