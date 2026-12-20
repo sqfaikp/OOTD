@@ -1,0 +1,17 @@
+{
+  "scope": "local-test",
+  "items": [
+    {"id":"W01","category":"bottom","name":"深蓝水洗直筒牛仔裤","features":["大腿浅色磨白","宽松直筒"],"image":"w01-jeans.jpg"},
+    {"id":"W02","category":"top","name":"亮蓝圆领短袖 T 恤","features":["左胸同色小字","宽松短袖"],"image":"w02-tee.jpg"},
+    {"id":"W03","category":"bottom","name":"浅灰米色水墨迷彩工装裤","features":["侧边立体袋","膝部拼接"],"image":"w03-cargo.jpg"},
+    {"id":"W04","category":"outerwear","name":"灰褐色水洗短夹克","features":["针织翻领","拉链","双大贴袋","松紧下摆"],"image":"w04-jacket.jpg"}
+  ],
+  "looksLeftToRight": [
+    ["W02","W01"],
+    ["W02","W01","W04"],
+    ["W02","W03"],
+    ["W02","W03","W04"]
+  ],
+  "missingCategories":["footwear"],
+  "externalComparison":{"item":"上一轮灰色亨利领针织衫","pairedWith":["W01","W03"]}
+}

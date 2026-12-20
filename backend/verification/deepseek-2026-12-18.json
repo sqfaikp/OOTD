@@ -1,0 +1,74 @@
+{
+  "calls": 1,
+  "model": "deepseek-flash",
+  "elapsed_ms": 1734,
+  "usage": {
+    "prompt_tokens": 471,
+    "completion_tokens": 213,
+    "total_tokens": 684,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "prompt_cache_hit_tokens": 0,
+    "prompt_cache_miss_tokens": 471
+  },
+  "looks": [
+    {
+      "title": "通勤利落防雨",
+      "reason": "象牙白牛津纺长袖衬衫搭配炭灰九分直筒西裤，整体干净利落，适合见客户；九分裤在雨天步行时不易拖地，搭配黑色防水防滑平底鞋兼顾防滑与正式感。下午逛美术馆时，鼠尾草绿短款防雨夹克可脱可穿，室内外切换方便。",
+      "items": [
+        {
+          "name": "鼠尾草绿短款防雨夹克",
+          "category": "outerwear",
+          "id": "rain-shell"
+        },
+        {
+          "name": "象牙白牛津纺长袖衬衫",
+          "category": "top",
+          "id": "item-A"
+        },
+        {
+          "name": "炭灰九分直筒西裤",
+          "category": "bottom",
+          "id": "item-D"
+        },
+        {
+          "name": "黑色防水防滑平底鞋",
+          "category": "footwear",
+          "id": "item-H"
+        }
+      ]
+    },
+    {
+      "title": "休闲轻便防雨",
+      "reason": "深灰纯色薄针织长袖搭配海军蓝直筒长裤，纯色无大印花，针织内搭在17°C小雨天更保暖；直筒长裤比九分裤更休闲，适合下午逛美术馆。黑色防水防滑平底鞋满足步行防滑需求，整体与第一套的内搭、下装均不同。",
+      "items": [
+        {
+          "name": "鼠尾草绿短款防雨夹克",
+          "category": "outerwear",
+          "id": "rain-shell"
+        },
+        {
+          "name": "深灰纯色薄针织长袖",
+          "category": "top",
+          "id": "item-B"
+        },
+        {
+          "name": "海军蓝直筒长裤",
+          "category": "bottom",
+          "id": "item-E"
+        },
+        {
+          "name": "黑色防水防滑平底鞋",
+          "category": "footwear",
+          "id": "item-H"
+        }
+      ]
+    }
+  ],
+  "checks": {
+    "two_looks": true,
+    "fixed_shell_and_waterproof_shoes": true,
+    "different_long_sleeves_and_trousers": true
+  }
+}

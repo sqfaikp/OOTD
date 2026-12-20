@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "OOTD",
+    "slug": "ootd-mobile",
+    "scheme": "ootd",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": { "bundleIdentifier": "com.ootd.studio", "supportsTablet": true },
+    "android": {
+      "package": "com.ootd.studio",
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "选择衣物照片，用于确认主单品或加入本机衣橱。",
+          "cameraPermission": "拍摄衣物照片，用于确认主单品或加入本机衣橱。",
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}

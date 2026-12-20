@@ -1,0 +1,40 @@
+# Local data, model outputs and generated prototype
+/output/
+/OOTD.html
+*.sqlite*
+*.db
+*.db-*
+*.log
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.mobileprovision
+credentials.json
+secrets.json
+
+# Dependencies and build products
+node_modules/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+coverage/
+.expo/
+*.apk
+*.aab
+*.ipa
+
+# Local editors and OS metadata
+.vscode/
+.idea/
+.codex/
+.DS_Store
+Thumbs.db
+desktop.ini
