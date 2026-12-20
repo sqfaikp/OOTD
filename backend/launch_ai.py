@@ -33,7 +33,7 @@ def export_web(endpoint: str, directory: Path):
         "EXPO_NO_DOTENV": "1",
         "CI": "1",
     }
-    for name in ("DEEPSEEK_API_KEY", "ARK_API_KEY"):
+    for name in ("DEEPSEEK_API_KEY", "ARK_API_KEY", "OOTD_IMPORT_PHONE"):
         env.pop(name, None)
     subprocess.run(
         [
@@ -102,6 +102,7 @@ def open_when_ready():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--rules", action="store_true", help="Local rules without AI credentials")
     args = parser.parse_args()
     if running():
         print(f"OOTD AI is already running at {ORIGIN}")
@@ -110,11 +111,13 @@ def main():
         return
     # Opt in only for this launcher process. Respect an explicit server-side opt-out.
     os.environ.setdefault("OOTD_ENABLE_AI", "1")
-    providers = Providers.environment()
-    if not providers.seedream:
+    providers = Providers() if args.rules else Providers.environment()
+    if not args.rules and not providers.seedream:
         raise SystemExit("Seedream unavailable. Check ARK_API_KEY and OOTD_ENABLE_AI.")
     # Check the launcher's own network context without transmitting keys, photos or prompts.
     for host in (SEEDREAM_HOST, DEEPSEEK_HOST):
+        if args.rules:
+            break
         if host == DEEPSEEK_HOST and not providers.deepseek:
             continue
         try:
@@ -130,7 +133,16 @@ def main():
         sock.bind((HOST, PORT))
         export_web(ORIGIN, DIST)
         db = Path(os.environ.get("OOTD_DB", ROOT / "data" / "ootd.sqlite3"))
-        app = serve_web(create_app(db, providers=providers), DIST, ORIGIN)
+        app = serve_web(
+            create_app(
+                db,
+                providers=providers,
+                mock_sms=os.environ.get("OOTD_ENV", "development") == "development",
+                import_phone=os.environ.get("OOTD_IMPORT_PHONE"),
+            ),
+            DIST,
+            ORIGIN,
+        )
         print(f"OOTD AI: {ORIGIN}  |  Ctrl+C to stop", flush=True)
         if not args.no_browser:
             threading.Thread(target=open_when_ready, daemon=True).start()

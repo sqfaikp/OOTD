@@ -1,7 +1,6 @@
 import {
   categories,
   requestText,
-  simulate,
   verify,
   type Item,
   type Query,
@@ -28,29 +27,22 @@ export interface Stylist {
   identify(image: string): Promise<Identified>;
   tryOn(query: Query, items: Reference[], profile?: Profile): Promise<string>;
 }
-const unavailable = async (): Promise<never> => {
-  throw Error('本版本暂未开放此功能');
-};
-const local: Stylist = {
-  async recommend(query, _deepseek, session) {
-    await new Promise((resolve) => setTimeout(resolve, 280));
-    if (query.intent === 'ask') return { looks: [], reply: ruleAnswer(query, session) };
-    return { looks: verify(simulate({ ...query, text: ruleText(query, session) }), query) };
-  },
-  identify: unavailable,
-  tryOn: unavailable,
-};
 
 const describe = ({ id, name, category }: Item) => ({ id, name, category });
 export class ApiError extends Error {}
 export function fastApi(base: string) {
-  let token = '';
+  let authorize: (retry: boolean, previous?: string) => Promise<string> = async () => '';
+  let sessionVersion = 0;
   async function request<T>(
     path: string,
     method = 'GET',
     body?: unknown,
     timeout = 15000,
+    retryToken?: string,
   ): Promise<T> {
+    const version = sessionVersion;
+    const token = await authorize(retryToken !== undefined, retryToken);
+    if (version !== sessionVersion) throw new ApiError('账号已切换。');
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeout);
     try {
@@ -63,7 +55,10 @@ export function fastApi(base: string) {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
-      if (res.status === 401) throw new ApiError('访客凭证已失效，请检查服务地址和数据库。');
+      if (version !== sessionVersion) throw new ApiError('账号已切换。');
+      if (res.status === 401 && token && !retryToken)
+        return request<T>(path, method, body, timeout, token);
+      if (res.status === 401) throw new ApiError('请重新登录。');
       if (res.status === 409) throw new ApiError('衣橱资料有变化，请在衣橱页刷新。');
       if (res.status === 422) throw new ApiError('请检查单品资料、参考图和搭配条件。');
       if (res.status === 429) {
@@ -101,16 +96,9 @@ export function fastApi(base: string) {
     }
   }
   return {
-    async connect(existing?: string | null) {
-      token = existing || '';
-      if (!token) {
-        const guest = await request<{ token: string }>('sessions', 'POST', {
-          includeSamples: true,
-        });
-        if (!guest.token) throw new ApiError('无法创建访客衣橱。');
-        token = guest.token;
-      }
-      return token;
+    setAuthorization(callback: typeof authorize) {
+      sessionVersion++;
+      authorize = callback;
     },
     capabilities: () => request<Capabilities>('capabilities'),
     list: () => request<Item[]>('garments'),
@@ -207,10 +195,7 @@ export function fastApi(base: string) {
     },
   };
 }
-export const endpoint: string | undefined = process.env.EXPO_PUBLIC_API_URL?.trim().replace(
-  /\/$/,
-  '',
-);
-export const remote = endpoint ? fastApi(endpoint) : undefined;
-export const isDemo = !remote;
-export const stylist: Stylist = remote ?? local;
+export const endpoint: string =
+  process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/$/, '') || 'http://127.0.0.1:8000';
+export const remote = fastApi(endpoint);
+export const stylist: Stylist = remote;

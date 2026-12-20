@@ -3,9 +3,9 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import create_app
 from app.providers import Providers, chat
 from app.web_search import search_evidence
+from tests.accounts import create_app, signup
 
 
 def message(content, status="completed"):
@@ -68,7 +68,7 @@ def test_search_keeps_structured_results_and_rejects_unsupported_weather(
     monkeypatch.setattr("app.providers._post", service)
     providers = Providers(deepseek=lambda body: chat("unused", body))
     with TestClient(create_app(tmp_path / "test.db", providers=providers)) as client:
-        token = client.post("/v1/sessions", json={"includeSamples": True}).json()["token"]
+        token = signup(client)
         client.headers["Authorization"] = "Bearer " + token
         payload = {
             "confirmed": True,

@@ -4,18 +4,16 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import create_app
 from app.models import Garment, Item
 from app.styling import KNIT, SAMPLES, rules
+from tests.accounts import create_app, signup
 
 ITEM = {"id": "item-rain", "name": "苔绿色防雨夹克", "category": "outerwear"}
 MAIN = KNIT.model_dump()
 
 
-def guest(client, seed=False):
-    response = client.post("/v1/sessions", json={"includeSamples": seed})
-    assert response.status_code == 201
-    return {"Authorization": "Bearer " + response.json()["token"]}
+def account(client, seed=False):
+    return {"Authorization": "Bearer " + signup(client, seed)}
 
 
 @pytest.fixture
@@ -24,11 +22,11 @@ def client(tmp_path):
         yield client
 
 
-def test_visitor_isolation_and_restart(tmp_path):
+def test_account_isolation_and_restart(tmp_path):
     path = tmp_path / "data.sqlite3"
     with TestClient(create_app(path)) as c:
         assert c.get("/health").json() == {"status": "ok"}
-        a, b = guest(c), guest(c)
+        a, b = account(c), account(c)
         assert c.get("/v1/garments").status_code == 401
         assert (
             c.post(
@@ -63,13 +61,13 @@ def test_visitor_isolation_and_restart(tmp_path):
     ],
 )
 def test_invalid_input(client, fields):
-    headers = guest(client)
+    headers = account(client)
     assert client.post("/v1/garments", json={**ITEM, **fields}, headers=headers).status_code == 422
     assert client.get("/v1/garments", headers=headers).json() == []
 
 
 def test_samples_and_strict_matching(client):
-    headers = guest(client, True)
+    headers = account(client, True)
     fixture = Path(__file__).resolve().parents[2] / "mobile/assets/wardrobe.json"
     if fixture.is_file():
         expected = json.loads(fixture.read_text(encoding="utf-8"))["items"]
@@ -103,7 +101,7 @@ def test_samples_and_strict_matching(client):
 
 
 def test_custom_items_only(client):
-    h = guest(client)
+    h = account(client)
     payload = {"mode": "closet", "main": ITEM}
 
     def match():
@@ -123,7 +121,7 @@ def test_custom_items_only(client):
 
 @pytest.mark.parametrize("category", ["top", "outerwear", "bottom", "footwear"])
 def test_free_mode_with_no_inventory(client, category):
-    h = guest(client)
+    h = account(client)
     main = Garment(id="photo-1", category=category, name="本次主单品").model_dump()
     looks = client.post(
         "/v1/outfits", json={"mode": "free", "main": main, "text": "上班通勤"}, headers=h
@@ -140,7 +138,7 @@ def test_invalid_provider_result_rejected(tmp_path):
         return result
 
     with TestClient(create_app(tmp_path / "data.db", bad)) as c:
-        h = guest(c, True)
+        h = account(c, True)
         assert (
             c.post("/v1/outfits", headers=h, json={"mode": "closet", "main": MAIN}).status_code
             == 502

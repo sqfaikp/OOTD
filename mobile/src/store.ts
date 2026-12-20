@@ -22,7 +22,7 @@ type State = Library & {
   draft: string;
 };
 export const useStudio = create<State>(() => ({
-  owned: remote ? [] : samples,
+  owned: [],
   syncing: false,
   capabilities: { deepseek: false, seedream: false },
   preference: '',
@@ -39,30 +39,20 @@ export const useStudio = create<State>(() => ({
 }));
 export const update = useStudio.setState;
 const get = useStudio.getState;
-const storageKey = endpoint ? 'ootd.remote.v1.' + endpoint : 'ootd.mobile.v1';
-// Use distinct credentials for each server. Never store the photo cache in SecureStore.
-const guestKey =
-  'ootd.guest.' +
-  Array.from(endpoint ?? '', (c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
-const web = Platform.OS === 'web';
-const credential = () =>
-  web ? AsyncStorage.getItem(guestKey) : SecureStore.getItemAsync(guestKey);
-async function connect() {
-  if (!remote || !endpoint) return;
-  const existing = await credential();
-  const token = await remote.connect(existing);
-  if (!existing) {
-    if (web) await AsyncStorage.setItem(guestKey, token);
-    else await SecureStore.setItemAsync(guestKey, token);
-  }
-}
+const legacyKey = 'ootd.remote.v1.' + endpoint;
+export const serverId = Array.from(endpoint, (c) =>
+  c.charCodeAt(0).toString(16).padStart(4, '0'),
+).join('');
+let accountId = '';
+let epoch = 0;
 
 export async function refreshWardrobe() {
-  if (!remote || get().syncing) return;
+  if (!accountId || get().syncing) return;
+  const version = epoch;
   update({ syncing: true });
   try {
-    await connect();
     const [rows, capabilities] = await Promise.all([remote.list(), remote.capabilities()]);
+    if (epoch !== version) return;
     update({ capabilities });
     const cached = new Map(get().owned.map((item) => [item.id, item]));
     const inventory = rows.map(({ id, name, category }) => ({
@@ -75,46 +65,89 @@ export async function refreshWardrobe() {
     }));
     await save({ owned: inventory });
   } catch (e) {
-    update({ warning: e instanceof ApiError ? e.message : '同步失败，请检查本机存储后重试。' });
+    if (epoch === version)
+      update({ warning: e instanceof ApiError ? e.message : '同步失败，请检查本机存储后重试。' });
   } finally {
-    update({ syncing: false });
+    if (epoch === version) update({ syncing: false });
   }
 }
-const pointer = storageKey + '.library.v2';
+let pointer = '';
 let libraryId = '';
 let previous: Snapshot | undefined;
 let writes = Promise.resolve();
-let loading: Promise<void> | undefined;
 
-export function loadWardrobe() {
-  return (loading ??= load());
+export async function unloadWardrobe() {
+  epoch++;
+  generation++;
+  await writes;
+  accountId = '';
+  previous = undefined;
+  libraryId = '';
+  update(useStudio.getInitialState(), true);
 }
 
-async function load() {
+export async function loadWardrobe(id: string) {
+  await unloadWardrobe();
+  accountId = id;
+  const version = epoch;
+  pointer = legacyKey + '.account.' + id + '.library.v2';
   try {
-    const existing = !remote || !!(await credential());
-    const id = existing ? await AsyncStorage.getItem(pointer) : null;
-    if (id) {
-      previous = await readLibrary(id);
-      if (!previous) throw Error('Missing library');
-      const data = unpack(previous);
+    const saved = await AsyncStorage.getItem(pointer);
+    const snapshot = saved ? await readLibrary(saved) : undefined;
+    if (epoch !== version) return;
+    if (saved && !snapshot) throw Error('Missing library');
+    if (snapshot) {
+      const data = unpack(snapshot);
+      previous = snapshot;
       update({ ...data, main: data.session?.query.main });
-    } else {
-      const legacy = existing ? await AsyncStorage.getItem(storageKey) : null;
-      if (legacy) {
-        const { owned, preference, gapAnswers = {} } = JSON.parse(legacy) as Library;
-        if (!Array.isArray(owned)) throw Error();
-        update({ owned, preference, gapAnswers });
-      }
     }
-    libraryId = id || localId();
-    if (!id && existing) await persist();
+    libraryId = saved || localId();
   } catch {
-    update({ storageWarning: '读取本机记录失败，已暂停保存以保护原数据。请重新打开应用。' });
-  } finally {
-    await refreshWardrobe();
-    update({ ready: true });
+    if (epoch === version)
+      update({ storageWarning: '读取本机记录失败，已暂停保存以保护原数据。请重新打开应用。' });
   }
+  if (epoch !== version) return;
+  await refreshWardrobe();
+  if (epoch === version) update({ ready: true });
+}
+
+// Copy the old media into a new account library. Keep the legacy snapshot intact.
+export async function importLegacy(claim: (legacy: string) => Promise<void>) {
+  const version = epoch;
+  const key = 'ootd.guest.' + serverId;
+  const token =
+    Platform.OS === 'web' ? await AsyncStorage.getItem(key) : await SecureStore.getItemAsync(key);
+  if (!token) throw Error('此设备上没有找到旧版凭证，请在原设备和原浏览器中操作。');
+  if (!libraryId || get().syncing || get().busy) throw Error('请等待数据加载完成。');
+  const id = await AsyncStorage.getItem(legacyKey + '.library.v2');
+  const snapshot = id ? await readLibrary(id) : undefined;
+  if (id && !snapshot) throw Error('旧记录读取失败，未覆盖现有数据。');
+  const data = snapshot ? unpack(snapshot) : undefined;
+  if (epoch !== version) return;
+  await claim(token);
+  if (epoch !== version) return;
+  if (data) {
+    const state = get();
+    const merge = (a: Session[], b: Session[]) => [
+      ...a,
+      ...b.filter((x) => !a.some((y) => y.id === x.id && y.index === x.index)),
+    ];
+    const current = state.session ?? data.session;
+    update({
+      owned: [...state.owned, ...data.owned.filter((x) => !state.owned.some((y) => y.id === x.id))],
+      history: merge(state.history, data.history),
+      favorites: merge(state.favorites, data.favorites),
+      profile: state.profile ?? data.profile,
+      profileRevision: state.profile ? state.profileRevision : data.profileRevision,
+      preference: state.preference || data.preference,
+      gapAnswers: { ...data.gapAnswers, ...state.gapAnswers },
+      session: current,
+      main: current?.query.main,
+    });
+    await persist();
+    if (get().storageWarning) throw Error(get().storageWarning);
+  }
+  if (epoch === version) await refreshWardrobe();
 }
 
 function persist() {
@@ -135,7 +168,6 @@ function persist() {
           throw error;
         }
         previous = next;
-        await AsyncStorage.removeItem(storageKey);
       }
       previous = next;
       update({ storageWarning: '' });
@@ -176,13 +208,13 @@ export function save(changes: Partial<Pick<Library, 'owned' | 'preference' | 'ga
   return persist();
 }
 export async function changeGarment(action: 'create' | 'edit' | 'remove', item: Item) {
+  const version = epoch;
   if (get().syncing) throw new ApiError('正在同步衣橱，请稍后再试。');
   update({ syncing: true });
   try {
-    if (remote) {
-      if (action === 'remove') await remote.remove(item.id);
-      else await remote[action](item);
-    }
+    if (action === 'remove') await remote.remove(item.id);
+    else await remote[action](item);
+    if (epoch !== version) return;
     const owned = get().owned;
     if (action === 'create') await save({ owned: [item, ...owned] });
     else if (action === 'remove') await save({ owned: owned.filter((x) => x.id !== item.id) });
@@ -190,7 +222,7 @@ export async function changeGarment(action: 'create' | 'edit' | 'remove', item: 
     if (action !== 'create' && get().main?.id === item.id)
       selectMain(action === 'edit' ? item : undefined);
   } finally {
-    update({ syncing: false });
+    if (epoch === version) update({ syncing: false });
   }
 }
 let generation = 0;

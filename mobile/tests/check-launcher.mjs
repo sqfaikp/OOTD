@@ -1,4 +1,5 @@
-// Check the configured launcher with a fresh guest. Block every model endpoint up front.
+// Check the configured launcher with a test account. Block every model endpoint up front.
+import { register } from './registration.mjs';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
@@ -16,7 +17,10 @@ try {
     const request = route.request();
     const url = new URL(request.url());
     const allowed = [
-      'POST /v1/sessions',
+      'POST /v1/auth/code',
+      'POST /v1/auth/verify',
+      'POST /v1/auth/complete',
+      'POST /v1/auth/refresh',
       'GET /v1/garments',
       'GET /v1/capabilities',
       'POST /v1/outfits',
@@ -32,6 +36,7 @@ try {
   const click = (name) => page.getByRole('button', { name, exact: true }).last().click();
   const visible = (text) => page.getByText(text, { exact: true }).last().waitFor();
   await page.goto(origin);
+  await register(page, '139' + String(Date.now()).slice(-8));
   await visible('AI 试穿已启用');
   const picking = page.waitForEvent('filechooser');
   await click('从相册选');

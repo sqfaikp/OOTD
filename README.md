@@ -10,13 +10,20 @@
 
 ## 快速开始
 
-用 Node.js 24 在本地运行 Expo 演示版。默认使用样片和模拟数据，无需密钥。
+先安装 Node.js 24 和 Python 3.13。在项目根目录用 PowerShell 启动本机免费规则版，无需模型或短信密钥。
 
-```sh
+```powershell
 cd mobile
 npm ci
-npm run web
+cd ../backend
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe launch_ai.py --rules
 ```
+
+打开 [本机预览](http://127.0.0.1:8189)，从[登录页](mobile/screenshots/login.png)选择「注册新账号」。使用测试号码和独立密码，模拟验证码显示在页面上，无法证明真实手机号归属。所有业务页面都要求登录。已配置 AI 的电脑可以继续用「启动 OOTD AI.cmd」。两个入口共用端口，请先停止已运行的服务再切换。
+
+支持账号注册、密码或验证码登录、找回密码、多设备登录和[账号设置](mobile/screenshots/account.png)。账号资料及衣橱清单存于后端，衣物照片、画像、收藏、历史和试穿图仍按账号存于设备。[账号与旧数据导入说明](backend/README.md#手机号账号)。
 
 ## 工程目录
 

@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
-from app.main import create_app
 from launch_ai import ORIGIN, serve_web
+from tests.accounts import create_app
 
 
 def test_mobile_launcher_only_serves_the_export_and_same_origin_api(tmp_path):
@@ -19,6 +19,10 @@ def test_mobile_launcher_only_serves_the_export_and_same_origin_api(tmp_path):
         assert c.get("/", headers={"Host": "other.test"}).status_code == 403
         foreign = {"Origin": "http://127.0.0.1:7777"}
         assert c.post("/v1/sessions", json={}, headers=foreign).status_code == 403
-        result = c.post("/v1/sessions", json={}, headers={"Origin": ORIGIN})
-        assert result.status_code == 201
+        result = c.post(
+            "/v1/auth/code",
+            json={"phone": "13900000000", "purpose": "login"},
+            headers={"Origin": ORIGIN},
+        )
+        assert result.status_code == 200
         assert result.headers["X-Frame-Options"] == "DENY"

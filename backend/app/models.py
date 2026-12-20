@@ -11,14 +11,6 @@ class Model(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-class Guest(Model):
-    includeSamples: bool = False
-
-
-class Session(Model):
-    token: str
-
-
 class GarmentFields(Model):
     name: Name
     category: Category

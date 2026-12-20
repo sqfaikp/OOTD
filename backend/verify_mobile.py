@@ -10,6 +10,8 @@ from pathlib import Path
 
 import uvicorn
 
+from app.accounts import hasher
+from app.database import Database, digest
 from app.main import create_app
 from app.providers import Providers
 from launch_ai import export_web, serve_web
@@ -29,7 +31,28 @@ def run():
         db = Path(folder) / "test.sqlite3"
         directory = MOBILE / "dist-api"
         export_web(endpoint, directory)
-        api = serve_web(create_app(db, providers=services), directory, endpoint)
+        if not mock:
+            storage = Database(db)
+            storage.initialize()
+            with storage.connection() as conn:
+                for number in ("13900000243", "13900000244"):
+                    user = digest(number)
+                    conn.execute("INSERT INTO guests(digest) VALUES(?)", (user,))
+                    conn.execute(
+                        "INSERT INTO accounts(owner,phone,password_hash,nickname,development) VALUES(?,?,?,?,1)",
+                        (user, number, hasher.hash("Unused123"), "测试用户"),
+                    )
+                old = digest("legacy-" + "x" * 36)
+                conn.execute("INSERT INTO guests(digest) VALUES(?)", (old,))
+                conn.execute(
+                    "INSERT INTO garments(owner,id,name,category) VALUES(?,'item-old','旧版白衬衫','top')",
+                    (old,),
+                )
+        api = serve_web(
+            create_app(db, providers=services, mock_sms=True, import_phone="13900000241"),
+            directory,
+            endpoint,
+        )
         server = uvicorn.Server(uvicorn.Config(api, log_level="warning"))
         env = {
             **os.environ,
@@ -40,11 +63,14 @@ def run():
         }
         env.pop("DEEPSEEK_API_KEY", None)
         env.pop("ARK_API_KEY", None)
+        env.pop("OOTD_IMPORT_PHONE", None)
         worker = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
         worker.start()
         try:
+            if not mock:
+                subprocess.run(["node", "tests/accounts.mjs"], env=env, cwd=MOBILE, check=True)
             subprocess.run(
-                ["node", "tests/smoke.mjs", "--backend", *(["--mock-ai"] if mock else [])],
+                ["node", "tests/smoke.mjs", *(["--mock-ai"] if mock else [])],
                 env=env,
                 cwd=MOBILE,
                 check=True,

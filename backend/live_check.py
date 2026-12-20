@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from app.deepseek import DeepSeekPlanner
-from app.main import create_app
+from tests.accounts import create_app, signup
 
 MAIN = {"id": "rain-shell", "category": "outerwear", "name": "鼠尾草绿短款防雨夹克"}
 STOCK = [
@@ -72,9 +72,7 @@ def run(complete):
         tempfile.TemporaryDirectory() as temp,
         TestClient(create_app(Path(temp) / "live.sqlite3", DeepSeekPlanner(complete))) as client,
     ):
-        response = client.post("/v1/sessions", json={})
-        response.raise_for_status()
-        headers = {"Authorization": "Bearer " + response.json()["token"]}
+        headers = {"Authorization": "Bearer " + signup(client, False)}
         for key, category, name in STOCK:
             client.post(
                 "/v1/garments",

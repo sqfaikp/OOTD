@@ -4,9 +4,9 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import create_app
 from app.providers import ProviderFailure, Providers, chat, render
 from app.styling import KNIT, SAMPLES
+from tests.accounts import create_app, signup
 from tests.fakes import image, simulated
 
 
@@ -23,7 +23,7 @@ def service(tmp_path):
 
 
 def sign_in(client):
-    token = client.post("/v1/sessions", json={"includeSamples": True}).json()["token"]
+    token = signup(client)
     client.headers.update({"Authorization": "Bearer " + token})
 
 

@@ -4,10 +4,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.deepseek import DeepSeekPlanner
-from app.main import create_app
 from app.models import Request
 from app.styling import SAMPLES, InvalidPlan, recommend
 from live_check import MAIN, run
+from tests.accounts import create_app, signup
 
 
 def test_dry_run_with_mock():
@@ -49,7 +49,7 @@ def test_dry_run_with_mock():
 )
 def test_model_cannot_bypass_catalog(tmp_path, response):
     with TestClient(create_app(tmp_path / "db", DeepSeekPlanner(lambda _: response))) as c:
-        token = c.post("/v1/sessions", json={"includeSamples": True}).json()["token"]
+        token = signup(c)
         assert (
             c.post(
                 "/v1/outfits",

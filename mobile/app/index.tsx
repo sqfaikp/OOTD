@@ -45,7 +45,6 @@ import {
 } from '../src/ui';
 import { usePhoto } from '../src/photos';
 import { Results } from '../src/Results';
-import { isDemo } from '../src/service';
 import { Collection } from '../src/Collection';
 
 function Sources({ web }: { web: WebEvidence }) {
@@ -344,9 +343,7 @@ export default function Home() {
               ? '仅支持识图和搭配。试穿服务未启用。'
               : Platform.OS === 'web'
                 ? '当前仅预览。电脑上请运行「启动 OOTD AI.cmd」生成试穿图。'
-                : isDemo
-                  ? '离线预览 · 请连接已启用试穿的后端。'
-                  : '后端规则预览 · 未启用试穿服务。'}
+                : '后端规则预览 · 未启用试穿服务。'}
         </Text>
       )}
       {choice && (

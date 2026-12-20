@@ -8,11 +8,11 @@ from fastapi import Depends, FastAPI, HTTPException, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from .database import Database, digest
+from .accounts import access_owner, accounts
+from .database import Database
 from .deepseek import DeepSeekPlanner, Identification, identify
-from .models import Garment, GarmentFields, Guest, Request, Result, Session
+from .models import Garment, GarmentFields, Request, Result
 from .providers import (
     IdentificationRequest,
     NotSent,
@@ -26,11 +26,17 @@ from .providers import (
 from .styling import SAMPLES, InvalidPlan, Planner, StaleInventory, recommend, rules
 
 ROOT = Path(__file__).resolve().parent.parent
-bearer = HTTPBearer(auto_error=False)
 DISABLED = Providers()
 
 
-def create_app(path: Path, planner: Planner = rules, *, providers: Providers = DISABLED) -> FastAPI:
+def create_app(
+    path: Path,
+    planner: Planner = rules,
+    *,
+    providers: Providers = DISABLED,
+    mock_sms: bool = False,
+    import_phone: str | None = None,
+) -> FastAPI:
     db = Database(path)
 
     @asynccontextmanager
@@ -43,13 +49,25 @@ def create_app(path: Path, planner: Planner = rules, *, providers: Providers = D
         CORSMiddleware,
         allow_origin_regex=r"http://(127\.0\.0\.1|localhost)(:\d+)?",
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-OOTD-Client"],
+        allow_credentials=True,
     )
 
-    def owner(auth: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> str:
-        if not auth or not db.exists(digest(auth.credentials)):
-            raise HTTPException(401, "访客凭证无效", headers={"WWW-Authenticate": "Bearer"})
-        return digest(auth.credentials)
+    @api.middleware("http")
+    async def local_development(request, call_next):
+        if mock_sms and (
+            not request.client
+            or request.client.host not in {"127.0.0.1", "::1", "testclient"}
+            or request.url.hostname not in {"localhost", "127.0.0.1", "::1", "testserver"}
+        ):
+            return Response(status_code=403)
+        result = await call_next(request)
+        if request.url.path.startswith("/v1/"):
+            result.headers["Cache-Control"] = "no-store"
+        return result
+
+    owner = access_owner(db, mock_sms)
+    api.include_router(accounts(db, owner, mock_sms, import_phone))
 
     Owner = Annotated[str, Depends(owner)]
 
@@ -148,11 +166,6 @@ def create_app(path: Path, planner: Planner = rules, *, providers: Providers = D
             conn.execute("SELECT 1 FROM guests LIMIT 1")
         return {"status": "ok"}
 
-    @api.post("/v1/sessions", status_code=201)
-    def register(payload: Guest, response: Response) -> Session:
-        response.headers["Cache-Control"] = "no-store"
-        return Session(token=db.register(SAMPLES if payload.includeSamples else []))
-
     @api.get("/v1/garments")
     def list_items(user: Owner) -> list[Garment]:
         return db.list_items(user)
@@ -218,4 +231,6 @@ def create_app(path: Path, planner: Planner = rules, *, providers: Providers = D
 app = create_app(
     Path(os.environ.get("OOTD_DB", ROOT / "data" / "ootd.sqlite3")),
     providers=Providers.environment(),
+    mock_sms=os.environ.get("OOTD_ENV") == "development" and os.environ.get("OOTD_MOCK_SMS") == "1",
+    import_phone=os.environ.get("OOTD_IMPORT_PHONE"),
 )

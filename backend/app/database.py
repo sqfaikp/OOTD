@@ -1,5 +1,4 @@
 import hashlib
-import secrets
 import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -11,6 +10,40 @@ CREATE TABLE IF NOT EXISTS guests (
     digest TEXT PRIMARY KEY,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+-- Keep the original ownership keys so existing libraries need no destructive migration.
+CREATE TABLE IF NOT EXISTS accounts (
+    owner TEXT PRIMARY KEY REFERENCES guests(digest),
+    phone TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    nickname TEXT NOT NULL,
+    avatar TEXT,
+    development INTEGER NOT NULL,
+    imported_from TEXT UNIQUE
+);
+CREATE TABLE IF NOT EXISTS devices (
+    refresh TEXT PRIMARY KEY,
+    owner TEXT NOT NULL REFERENCES accounts(owner) ON DELETE CASCADE,
+    expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS devices_owner ON devices(owner);
+CREATE TABLE IF NOT EXISTS access_tokens (
+    token TEXT PRIMARY KEY,
+    device TEXT NOT NULL REFERENCES devices(refresh) ON DELETE CASCADE,
+    expires INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS access_device ON access_tokens(device);
+CREATE TABLE IF NOT EXISTS challenges (
+    phone TEXT PRIMARY KEY,
+    purpose TEXT NOT NULL,
+    secret TEXT NOT NULL,
+    attempts INTEGER NOT NULL,
+    expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_attempts (
+    bucket TEXT NOT NULL,
+    stamp INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS auth_times ON auth_attempts(bucket,stamp);
 CREATE TABLE IF NOT EXISTS garments (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     owner TEXT NOT NULL REFERENCES guests(digest) ON DELETE CASCADE,
@@ -57,17 +90,6 @@ class Database:
         with self.connection() as db:
             db.executescript(SCHEMA)
 
-    def register(self, samples: list[Garment]) -> str:
-        token = secrets.token_urlsafe(32)
-        owner = digest(token)
-        with self.connection() as db:
-            db.execute("INSERT INTO guests(digest) VALUES(?)", (owner,))
-            db.executemany(
-                "INSERT INTO garments(owner,id,name,category) VALUES(?,?,?,?)",
-                [(owner, x.id, x.name, x.category) for x in reversed(samples)],
-            )
-        return token
-
     def reserve(self, owner: str, request_id: str, provider: str) -> bool:
         """Allow every new request, atomically deduplicating concurrent submissions."""
         with self.connection() as db:
@@ -88,12 +110,6 @@ class Database:
             )
             db.execute(
                 "DELETE FROM model_calls WHERE owner=? AND request_id=?", (owner, request_id)
-            )
-
-    def exists(self, owner: str) -> bool:
-        with self.connection() as db:
-            return (
-                db.execute("SELECT 1 FROM guests WHERE digest=?", (owner,)).fetchone() is not None
             )
 
     def list_items(self, owner: str) -> list[Garment]:

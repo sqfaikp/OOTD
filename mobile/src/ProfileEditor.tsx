@@ -4,7 +4,13 @@ import { bodyTypes, draftFor, measurements, parseProfile } from './profile';
 import { saveProfile, useStudio } from './store';
 import { Button, s, Sheet } from './ui';
 
-export function ProfileEditor({ close }: { close: () => void }) {
+export function ProfileEditor({
+  close,
+  onboarding = false,
+}: {
+  close: () => void;
+  onboarding?: boolean;
+}) {
   const profile = useStudio((state) => state.profile);
   const [draft, setDraft] = useState(() => draftFor(profile));
   const [error, setError] = useState('');
@@ -68,6 +74,7 @@ export function ProfileEditor({ close }: { close: () => void }) {
       {clearing && <Text style={s.notice}>清除后恢复默认模特，已保存的试穿图仍会保留。</Text>}
       {!!error && <Text style={s.notice}>{error}</Text>}
       <View style={s.row}>
+        {onboarding && <Button title="跳过画像" disabled={saving} onPress={close} />}
         {!!profile && (
           <Button
             title={clearing ? '取消' : '清除画像'}

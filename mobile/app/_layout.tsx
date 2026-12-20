@@ -1,18 +1,30 @@
 import { Tabs } from 'expo-router';
 import { useEffect } from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { loadWardrobe, useStudio } from '../src/store';
+import { restore, watchTabs, checkDevice, useAuth, dismissWelcome } from '../src/auth';
+import { Login } from '../src/Login';
+import { AccountPanel } from '../src/Account';
 import { Icon, ink, line } from '../src/ui';
 
 export default function Layout() {
-  const ready = useStudio((s) => s.ready);
+  const { account, loading, welcome } = useAuth();
   const { bottom } = useSafeAreaInsets();
   useEffect(() => {
-    void loadWardrobe();
+    void restore();
+    const stop = watchTabs();
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state === 'active') checkDevice();
+    });
+    return () => {
+      stop?.();
+      listener.remove();
+    };
   }, []);
-  if (!ready) return <ActivityIndicator style={{ flex: 1 }} color={ink} />;
+  if (loading) return <ActivityIndicator style={{ flex: 1 }} color={ink} />;
+  if (!account) return <Login />;
+  if (welcome) return <AccountPanel account={account} welcome close={dismissWelcome} />;
   return (
     <>
       <StatusBar style="dark" />

@@ -1,37 +1,10 @@
 import { chromium } from 'playwright-core';
-import { createServer } from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { resolve, extname, sep } from 'node:path';
+import { register } from './registration.mjs';
 import assert from 'node:assert/strict';
 
-const backend = process.argv.includes('--backend');
 const testAI = process.argv.includes('--mock-ai');
-const root = resolve(backend ? 'dist-api' : 'dist');
-const mime = {
-  '.js': 'text/javascript',
-  '.html': 'text/html',
-  '.jpg': 'image/jpeg',
-  '.png': 'image/png',
-  '.css': 'text/css',
-};
-await readFile(resolve(root, 'index.html'));
-const server = createServer(async (req, res) => {
-  try {
-    const url = new URL(req.url, 'http://localhost');
-    const path = resolve(
-      root,
-      '.' + (extname(url.pathname) ? decodeURIComponent(url.pathname) : '/index.html'),
-    );
-    if (!path.startsWith(root + sep)) throw Error();
-    const data = await readFile(path);
-    res.setHeader('Content-Type', mime[extname(path)] || 'application/octet-stream');
-    res.end(data);
-  } catch {
-    res.writeHead(404);
-    res.end();
-  }
-});
-await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+const endpoint = process.env.EXPO_PUBLIC_API_URL;
+assert.match(endpoint, /^http:\/\/127\.0\.0\.1:\d+$/);
 let browser, page;
 try {
   browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -65,9 +38,7 @@ try {
     }
     if (/^https?:/.test(r.url()) && !r.url().startsWith('http://127.0.0.1:')) errors.push(r.url());
   });
-  await page.goto(
-    backend ? process.env.EXPO_PUBLIC_API_URL : 'http://127.0.0.1:' + server.address().port,
-  );
+  await page.goto(endpoint);
   const visible = (txt) => page.getByText(txt, { exact: true }).last().waitFor();
   const button = (name) => page.getByRole('button', { name, exact: true }).last().click();
   const tab = (name) => page.getByText(name, { exact: true }).last().click();
@@ -78,7 +49,7 @@ try {
   const shot = async (name) => {
     await page.waitForTimeout(300);
     await page.screenshot({
-      path: (backend ? 'dist-api/checks/' : 'screenshots/') + name + '.png',
+      path: 'dist-api/checks/' + name + '.png',
     });
   };
   const touch = await page.context().newCDPSession(page);
@@ -120,6 +91,7 @@ try {
     }
     await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   }
+  await register(page);
   await visible('上传一件单品');
   if (testAI) {
     await visible('AI 试穿已启用');
@@ -328,7 +300,7 @@ try {
       'PASS: simulated vision, AI plans, wardrobe recreation, persisted chat and rendered favorites, profile editing, consent, version isolation and new upload pixel round-trip',
     );
   } else {
-    await visible(backend ? '后端模拟' : '本地模拟');
+    await visible('后端模拟');
     await shot('home');
     await button('试试灰色亨利领针织衫');
     await visible('从衣橱搭配');
@@ -503,7 +475,7 @@ try {
     await visible('黑色短夹克');
     await send('第二套换双运动鞋');
     await visible('银灰运动鞋');
-    await visible(backend ? '简约通勤' : '城市工装');
+    await visible('简约通勤');
     await button('新对话');
     await send('通勤，生成一套');
     await visible('简约通勤');
@@ -693,39 +665,17 @@ try {
     await visible('0 套 · 本机保存');
     await page.reload();
     await visible('0 套 · 本机保存');
-    if (backend) {
-      for (const operation of [
-        'POST sessions',
-        'GET garments',
-        'POST garments',
-        'DELETE garments',
-        'PUT garments',
-        'POST outfits',
-      ]) {
-        assert.ok(operations.has(operation), operation);
-      }
-    } else {
-      assert.equal(operations.size, 0);
-      // Upgrade a separate installation from the original AsyncStorage schema.
-      const legacy = await browser.newPage();
-      await legacy.addInitScript(() => {
-        if (!localStorage.getItem('ootd.mobile.v1.library.v2'))
-          localStorage.setItem(
-            'ootd.mobile.v1',
-            JSON.stringify({
-              owned: [{ id: 'item-old', category: 'top', name: '升级前的上衣' }],
-              preference: '日系休闲',
-              gapAnswers: {},
-            }),
-          );
-      });
-      await legacy.goto('http://127.0.0.1:' + server.address().port + '/wardrobe');
-      await legacy.getByText('升级前的上衣').waitFor({ timeout: 5000 });
-      assert.equal(await legacy.evaluate(() => localStorage.getItem('ootd.mobile.v1')), null);
-      await legacy.reload();
-      await legacy.getByText('升级前的上衣').waitFor({ timeout: 5000 });
-      await legacy.close();
+    for (const operation of [
+      'POST auth',
+      'GET garments',
+      'POST garments',
+      'DELETE garments',
+      'PUT garments',
+      'POST outfits',
+    ]) {
+      assert.ok(operations.has(operation), operation);
     }
+
     assert.deepEqual(errors, []);
     console.log(
       'PASS: batch edits, swipe comparison, versions, undo, cancel, adoption, wardrobe recreation, manual entry, search, exclusions, looks, copy, edit, favorite, navigation, text, photo confirmation, cancel, persistence and removal',
@@ -734,10 +684,9 @@ try {
 } catch (e) {
   if (page) {
     console.log((await page.locator('body').innerText()).slice(-800));
-    await page.screenshot({ path: 'dist/failure.png' });
+    await page.screenshot({ path: 'dist-api/checks/failure.png' });
   }
   throw e;
 } finally {
   await browser?.close();
-  server.close();
 }

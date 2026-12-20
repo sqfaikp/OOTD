@@ -19,7 +19,6 @@ import { icons } from './icons';
 import { images } from './images';
 import { preview, type Item } from './domain';
 import { useStudio } from './store';
-import { isDemo } from './service';
 
 export const ink = '#171717',
   gray = '#676971',
@@ -356,9 +355,7 @@ export function Sheet({
 export function Badge() {
   const { deepseek, seedream } = useStudio((state) => state.capabilities);
   return (
-    <Text style={s.badge}>
-      {isDemo ? '本地模拟' : seedream ? 'AI 试穿已启用' : deepseek ? '仅 AI 搭配' : '后端模拟'}
-    </Text>
+    <Text style={s.badge}>{seedream ? 'AI 试穿已启用' : deepseek ? '仅 AI 搭配' : '后端模拟'}</Text>
   );
 }
 export const s = StyleSheet.create({
