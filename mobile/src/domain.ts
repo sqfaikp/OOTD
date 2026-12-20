@@ -8,6 +8,7 @@ export const categories = {
 } as const;
 export type Category = keyof typeof categories;
 export type Item = {
+  fromWardrobe?: boolean;
   id: string;
   name: string;
   category: Category;
@@ -39,6 +40,7 @@ export type Version = {
 export type Look = Version & { title: string; versions?: Version[]; active?: number };
 export type WebEvidence = { checkedAt: string; sources: { title: string; url: string }[] };
 export type Session = {
+  originalLook?: { sessionId: string; index: number; ids: string[] };
   turns?: {
     user: string;
     assistant: string;

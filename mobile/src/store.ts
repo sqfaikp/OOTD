@@ -221,14 +221,20 @@ export function clearCollection(kind: 'favorites' | 'history') {
   return writes;
 }
 export function rememberEdit(session: Session) {
-  const favorites = get().favorites;
+  const { favorites, history } = get();
   const rendered = session.looks[session.index]?.rendered;
+  const recent = history.filter((s) => s.id !== session.id);
+  // Keep the source in reach when recreating the oldest of 15 saved outfits.
+  if (session.originalLook && recent.length === history.length) {
+    const source = recent.findIndex((s) => s.id === session.originalLook?.sessionId);
+    if (source > 0) recent.unshift(...recent.splice(source, 1));
+  }
   update({
     session,
     favorites: rendered
       ? favorites.map((f) => (f.id === session.id && keyFor(f) === keyFor(session) ? session : f))
       : favorites,
-    history: [session, ...get().history.filter((s) => s.id !== session.id)].slice(0, 15),
+    history: [session, ...recent].slice(0, 15),
   });
 }
 export function keyFor(s: Session) {

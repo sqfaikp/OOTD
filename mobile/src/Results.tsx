@@ -1,7 +1,7 @@
 import { memo, useState, useRef } from 'react';
 import { View, Text, PanResponder, useWindowDimensions } from 'react-native';
 import { attachTryOn, gaps, preview, type Session, type Item } from './domain';
-import { update, useStudio, toggleFavorite, keyFor, rememberEdit } from './store';
+import { update, useStudio, toggleFavorite, keyFor, rememberEdit, openSession } from './store';
 import { stylist, ApiError } from './service';
 import { referencePhoto } from './references';
 import { describeProfile } from './profile';
@@ -9,6 +9,8 @@ import { images } from './images';
 import { LookPreview, Action, Button, Photo, Tap, s, Sheet, ink } from './ui';
 import { Editor } from './Editor';
 import { Detail } from './photos';
+import { Recreate } from './Recreate';
+import { originalSession } from './wardrobe';
 
 function TryOn({ session, close }: { session: Session; close: () => void }) {
   const locked = useRef(false);
@@ -98,7 +100,9 @@ export const Results = memo(function Results({
   const canTry = capabilities.seedream && (!rendered || looks[index].renderRevision !== revision);
   const [target, setTarget] = useState<number>();
   const [detail, setDetail] = useState<Item>();
-  const [panel, setPanel] = useState<'edit' | 'try'>();
+  const [panel, setPanel] = useState<'edit' | 'try' | 'recreate'>();
+  const history = useStudio((s) => s.history);
+  const original = originalSession(session, history) ?? originalSession(session, favorites);
   const liked = favorites.some((x) => keyFor(x) === keyFor(session));
   const model = preview(items);
   const height = Math.max(265, Math.min(405, useWindowDimensions().height * 0.42));
@@ -144,9 +148,14 @@ export const Results = memo(function Results({
             const note = isMain
               ? inCloset
                 ? '主单品 · 衣橱'
-                : '主单品'
+                : session.originalLook
+                  ? item.id === 'knit'
+                    ? '示例主单品'
+                    : '外部主单品 · 未入橱'
+                  : '主单品'
               : inCloset
-                ? '衣橱 · ' + (item.uri ? '已录入' : item.id)
+                ? '衣橱 · ' +
+                  (/^W0[1-4]$/.test(item.id) ? item.id : item.uri ? '已录入' : '文字录入')
                 : query.mode === 'closet'
                   ? '已移出衣橱'
                   : '灵感建议';
@@ -202,6 +211,17 @@ export const Results = memo(function Results({
           <Text style={s.muted}>本套未匹配到{missing.join('、')}，以右侧衣橱清单为准。</Text>
         )}
       </View>
+      {query.mode === 'free' && (
+        <View style={s.row}>
+          <Button title="用我的衣橱复刻" icon="hanger" onPress={() => setPanel('recreate')} />
+        </View>
+      )}
+      {original && (
+        <View style={s.row}>
+          <Button title="查看原搭配" icon="back" onPress={() => openSession(original)} />
+        </View>
+      )}
+      {panel === 'recreate' && <Recreate session={session} close={() => setPanel(undefined)} />}
       {canTry && (
         <View style={s.row}>
           <Button

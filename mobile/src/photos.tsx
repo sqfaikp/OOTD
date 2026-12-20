@@ -7,6 +7,7 @@ import { changeGarment, selectMain, useStudio } from './store';
 import { ApiError, remote, stylist } from './service';
 import { referencePhoto } from './references';
 import { Button, Photo, Row, Sheet, s } from './ui';
+import { localId } from './archive';
 
 export async function pickImage(camera: boolean, category: Category): Promise<Item | undefined> {
   if (camera && Platform.OS !== 'web' && !(await Picker.requestCameraPermissionsAsync()).granted)
@@ -29,8 +30,96 @@ export async function saveToCloset(item: Item) {
   await changeGarment('create', item);
   return item;
 }
+
+export function ManualEntry({
+  category: fixed,
+  close,
+  onSaved,
+}: {
+  category?: Category;
+  close: () => void;
+  onSaved: (item: Item) => void;
+}) {
+  const [category, setCategory] = useState<Category | undefined>(fixed);
+  const [name, setName] = useState('');
+  const [issue, setIssue] = useState('');
+  const [saving, setSaving] = useState(false);
+  const locked = useRef(false);
+  const owned = useStudio((s) => s.owned);
+  const duplicate = owned.some((i) => i.category === category && i.name === name.trim());
+  async function submit() {
+    if (!category || !name.trim() || locked.current) return;
+    locked.current = true;
+    setSaving(true);
+    try {
+      const item = await saveToCloset({ id: 'item-' + localId(), category, name: name.trim() });
+      onSaved(item);
+    } catch (e) {
+      setIssue(e instanceof ApiError ? e.message : '保存失败，请重试。');
+    } finally {
+      locked.current = false;
+      setSaving(false);
+    }
+  }
+  return (
+    <Sheet
+      title={fixed ? '补录' + categories[fixed] : '手动录入'}
+      close={() => {
+        if (!locked.current) close();
+      }}
+    >
+      <Text style={s.muted}>仅录入你已有的衣物。没有照片也能搭配，试穿时只提供文字描述。</Text>
+      {!fixed && (
+        <View style={s.row}>
+          {(Object.keys(categories) as Category[]).map((c) => (
+            <Button
+              title={categories[c]}
+              key={c}
+              small
+              black={category === c}
+              disabled={saving}
+              onPress={() => setCategory(c)}
+            />
+          ))}
+        </View>
+      )}
+      <TextInput
+        value={name}
+        editable={!saving}
+        accessibilityLabel="衣物名称"
+        onChangeText={setName}
+        style={s.field}
+        maxLength={48}
+        placeholder={
+          fixed
+            ? {
+                top: '如 白色圆领短袖',
+                bottom: '如 深蓝直筒牛仔裤',
+                footwear: '如 米白低帮帆布鞋',
+                outerwear: '如 黑色短款夹克',
+              }[fixed]
+            : '填写颜色和款式，如深灰直筒西裤'
+        }
+      />
+      {duplicate && <Text style={s.notice}>衣橱中已有同名单品，确认后会新增一件。</Text>}
+      {!!remote && <Text style={s.muted}>仅同步编号、名称和类别到后端。</Text>}
+      {!!issue && <Text style={s.notice}>{issue}</Text>}
+      <View style={s.row}>
+        <Button title="取消" disabled={saving} onPress={close} />
+        <Button
+          title={saving ? '保存中…' : '保存到衣橱'}
+          disabled={saving || !category || !name.trim()}
+          black
+          onPress={submit}
+        />
+      </View>
+    </Sheet>
+  );
+}
+
 export function usePhoto(target: 'main' | 'closet') {
   const [menu, setMenu] = useState(false);
+  const [manual, setManual] = useState(false);
   const [pending, setPending] = useState<Item>();
   const [categoryChosen, setCategoryChosen] = useState(false);
   const [issue, setIssue] = useState('');
@@ -43,6 +132,7 @@ export function usePhoto(target: 'main' | 'closet') {
     if (locked.current) return;
     setConsenting(false);
     setMenu(false);
+    setManual(false);
     setPending(undefined);
     setIssue('');
   }
@@ -100,7 +190,9 @@ export function usePhoto(target: 'main' | 'closet') {
       setSaving(false);
     }
   }
-  const sheet = pending ? (
+  const sheet = manual ? (
+    <ManualEntry close={close} onSaved={close} />
+  ) : pending ? (
     <Sheet title={target === 'main' ? '确认主单品' : '确认入橱'} close={close}>
       <Photo item={pending} height={210} />
       {consenting ? (
@@ -189,6 +281,14 @@ export function usePhoto(target: 'main' | 'closet') {
       {issue && <Text style={s.notice}>{issue}</Text>}
       <Row icon="camera" title="拍照" onPress={() => pick(true)} />
       <Row icon="image" title="从相册选" onPress={() => pick(false)} />
+      {target === 'closet' && (
+        <Row
+          icon="pencil"
+          title="手动录入"
+          note="直接填写衣物名称和类别"
+          onPress={() => setManual(true)}
+        />
+      )}
     </Sheet>
   ) : null;
   function edit(item: Item) {

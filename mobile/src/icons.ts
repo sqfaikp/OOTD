@@ -1,4 +1,5 @@
 export const icons = {
+  search: 'M17 10.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0ZM15 15l6 6',
   plus: 'M5 12h14M12 5v14',
   back: 'M15 5l-7 7 7 7',
   right: 'M9 5l7 7-7 7',

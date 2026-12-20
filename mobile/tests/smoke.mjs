@@ -180,6 +180,19 @@ try {
       .getByTestId('generated-look')
       .locator('img')
       .getAttribute('src');
+    await button('用我的衣橱复刻');
+    await visible('待购主单品 · 未入橱');
+    await visible('衣橱中未匹配到鞋履');
+    await button('采用复刻搭配');
+    await visible('衣橱复刻');
+    assert.equal(await page.getByTestId('generated-look').count(), 0);
+    assert.equal(await page.getByText('试穿第 1 套', { exact: true }).count(), 0);
+    await button('查看原搭配');
+    await page.getByTestId('generated-look').waitFor();
+    assert.ok(
+      (await page.getByTestId('generated-look').locator('img').getAttribute('src')) ===
+        originalRender,
+    );
     await send('为什么选这条裤子？');
     await button('确认使用 DeepSeek');
     await visible('烟灰色和针织衫的灰色相呼应。');
@@ -312,7 +325,7 @@ try {
     ]);
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: simulated vision, AI plans, persisted chat and rendered favorites, profile editing, consent, version isolation and new upload pixel round-trip',
+      'PASS: simulated vision, AI plans, wardrobe recreation, persisted chat and rendered favorites, profile editing, consent, version isolation and new upload pixel round-trip',
     );
   } else {
     await visible(backend ? '后端模拟' : '本地模拟');
@@ -367,6 +380,22 @@ try {
     await button('下一套');
     await visible('日系休闲');
     await shot('inspiration');
+    await button('用我的衣橱复刻');
+    await visible('衣橱中未匹配到鞋履');
+    await visible('已选衣橱单品 1 件');
+    await shot('recreate');
+    await button('更换下装');
+    await button('暂不使用');
+    assert.ok(await page.getByRole('button', { name: '采用复刻搭配' }).isDisabled());
+    await button('选择下装');
+    await button('浅灰米色水墨迷彩工装裤');
+    await button('采用复刻搭配');
+    await visible('衣橱复刻');
+    await visible('浅灰米色水墨迷彩工装裤');
+    await page.reload();
+    await visible('衣橱复刻');
+    await button('查看原搭配');
+    await visible('日系休闲');
     await button('水洗蓝牛仔裤');
     await button('复制搜索词');
     await visible('已复制');
@@ -439,6 +468,14 @@ try {
     await tab('衣橱');
     await visible('我的衣橱');
     await shot('wardrobe');
+    const search = page.getByLabel('搜索衣橱');
+    await search.fill('蓝 牛仔');
+    await visible('1 / 4 件');
+    await button('上衣');
+    await visible('没有匹配的衣物，试试其他关键词或切换类别。');
+    await button('全部');
+    await button('清空搜索');
+    await visible('4 件');
     await button('衣橱缺口分析');
     await page.getByText(/鞋履尚未录入/).waitFor();
     assert.equal(await page.getByText(/建议添置/).count(), 0);
@@ -612,6 +649,36 @@ try {
     await button('衣橱缺口分析');
     await visible('已确认有合适的鞋履。补录后才能用于搭配。');
     await button('关闭');
+    await tab('AI 搭配');
+    await button('新对话');
+    await button('试试灰色亨利领针织衫');
+    await button('生成穿搭');
+    await button('用我的衣橱复刻');
+    await button('补录鞋履');
+    await page.getByLabel('衣物名称', { exact: true }).fill('纯白复刻鞋');
+    await button('取消');
+    await visible('衣橱中未匹配到鞋履');
+    await button('补录鞋履');
+    await page.getByLabel('衣物名称', { exact: true }).fill('纯白复刻鞋');
+    await button('保存到衣橱');
+    await visible('已选衣橱单品 2 件');
+    await button('采用复刻搭配');
+    await visible('衣橱复刻');
+    await visible('纯白复刻鞋');
+    await tab('衣橱');
+    await visible('7 件');
+    await button('添加衣物');
+    await button('手动录入');
+    await page.getByLabel('衣物名称', { exact: true }).fill('浅绿条纹衬衫');
+    assert.ok(await page.getByRole('button', { name: '保存到衣橱', exact: true }).isDisabled());
+    await page.getByRole('dialog').getByRole('button', { name: '上衣', exact: true }).click();
+    await button('保存到衣橱');
+    await visible('8 件');
+    await page.reload();
+    await visible('浅绿条纹衬衫');
+    await visible('纯白复刻鞋');
+    await visible('8 件');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
     await tab('我的');
     await button('历史对话');
     await button('清空历史');
@@ -661,7 +728,7 @@ try {
     }
     assert.deepEqual(errors, []);
     console.log(
-      'PASS: batch edits, swipe comparison, versions, undo, cancel, adoption, wardrobe, exclusions, looks, copy, edit, favorite, navigation, text, photo confirmation, cancel, persistence and removal',
+      'PASS: batch edits, swipe comparison, versions, undo, cancel, adoption, wardrobe recreation, manual entry, search, exclusions, looks, copy, edit, favorite, navigation, text, photo confirmation, cancel, persistence and removal',
     );
   }
 } catch (e) {

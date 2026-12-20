@@ -55,7 +55,11 @@ export function wardrobeGaps(owned: Item[], answers: GapAnswers) {
 const print = /迷彩|印花|条纹|格纹|图案/;
 const neutral = /黑|白|灰|米色|深蓝|藏青/;
 const exclusions =
-  /(?:不要|避开|不穿|不想穿|不喜欢|排除)(?:穿|选|用)?(迷彩|牛仔|工装|西裤|运动|印花|短裤|长裤|黑色|白色|蓝色|灰色|亮色|条纹|格纹)/g;
+  /(?:不要|避开|不穿|不想穿|不喜欢|排除)(?:穿|选|用)?(迷彩|牛仔|工装|西裤|运动|印花|短裤|长裤|黑色|白色|蓝色|灰色|亮色|条纹|格纹|皮鞋|靴子|帆布鞋|凉鞋|衬衫|卫衣|夹克|外套)/g;
+
+export function excludedTerms(text: string) {
+  return [...text.matchAll(exclusions)].map((match) => match[1]);
+}
 
 function score(main: Item, item: Item, text: string, preference: string) {
   const name = item.name;
@@ -127,7 +131,7 @@ export function comparePurchase(session: Session, owned: Item[], preference: str
   const main = inventory.get(target.id) ?? target;
   const category: Item['category'] = main.category === 'bottom' ? 'top' : 'bottom';
   const text = [query.previousText, query.text].join(' ');
-  const excluded = [...(preference + ' ' + text).matchAll(exclusions)].map((m) => m[1]);
+  const excluded = excludedTerms(preference + ' ' + text);
   const pool = eligible({ ...query, owned, main }).filter(
     (i) => !excluded.some((word) => i.name.includes(word)),
   );

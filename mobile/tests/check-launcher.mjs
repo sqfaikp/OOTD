@@ -83,6 +83,9 @@ try {
   await click('生成穿搭');
   await click('使用免费规则');
   await visible('城市工装');
+  await click('用我的衣橱复刻');
+  await visible('衣橱中未匹配到鞋履');
+  await click('返回原搭配');
   await click('全屏查看穿搭');
   const image = page.getByTestId('fullscreen-look');
   await image.waitFor();
