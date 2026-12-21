@@ -9,6 +9,7 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { Button, Page, Sheet, Tap, gray, ink, line, s } from './ui';
+import { iphonePreview } from './service';
 import { finish, login, sendCode, useAuth, verifyCode, type Verified } from './auth';
 
 type Mode = 'password' | 'login' | 'reset';
@@ -91,7 +92,7 @@ export function PasswordFields({
 
 export function Login() {
   const [mode, setMode] = useState<Mode>('password');
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(iphonePreview ? '13900000015' : '');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [code, setCode] = useState('');
@@ -198,7 +199,12 @@ export function Login() {
               本机测试请使用测试号码和独立密码，模拟验证码无法验证号码归属。
             </Text>
           )}
-          {verified || reset ? (
+          {iphonePreview ? (
+            <Text style={s.notice}>
+              iPhone 联调 ·
+              请填写电脑窗口的临时密码。仅使用测试图片，退出测试服务后服务端数据会清除。
+            </Text>
+          ) : verified || reset ? (
             <Text style={s.h1}>{reset ? '找回密码' : '设置登录密码'}</Text>
           ) : (
             <View style={[s.row, { gap: 24, marginBottom: 4 }]}>
@@ -264,7 +270,7 @@ export function Login() {
             <>
               <Input
                 label="手机号"
-                editable={!busy}
+                editable={!busy && !iphonePreview}
                 keyboardType="phone-pad"
                 autoComplete="tel"
                 placeholder="请输入手机号"
@@ -329,22 +335,26 @@ export function Login() {
               onPress={() => submit()}
             />
           </View>
-          <View style={[s.row, { justifyContent: 'space-between', marginTop: -10 }]}>
-            <Tap
-              disabled={busy}
-              style={{ minHeight: 44 }}
-              onPress={() => switchTo(verified ? mode : mode === 'password' ? 'login' : 'password')}
-            >
-              <Text style={s.label}>
-                {verified ? '重新验证' : mode === 'password' ? '注册新账号' : '返回密码登录'}
-              </Text>
-            </Tap>
-            {!reset && !verified && (
-              <Tap disabled={busy} style={{ minHeight: 44 }} onPress={() => switchTo('reset')}>
-                <Text style={[s.body, { color: gray }]}>忘记密码</Text>
+          {!iphonePreview && (
+            <View style={[s.row, { justifyContent: 'space-between', marginTop: -10 }]}>
+              <Tap
+                disabled={busy}
+                style={{ minHeight: 44 }}
+                onPress={() =>
+                  switchTo(verified ? mode : mode === 'password' ? 'login' : 'password')
+                }
+              >
+                <Text style={s.label}>
+                  {verified ? '重新验证' : mode === 'password' ? '注册新账号' : '返回密码登录'}
+                </Text>
               </Tap>
-            )}
-          </View>
+              {!reset && !verified && (
+                <Tap disabled={busy} style={{ minHeight: 44 }} onPress={() => switchTo('reset')}>
+                  <Text style={[s.body, { color: gray }]}>忘记密码</Text>
+                </Tap>
+              )}
+            </View>
+          )}
           <Tap onPress={() => setInfo(true)} style={{ minHeight: 44 }}>
             <Text style={s.muted}>账号与隐私说明</Text>
           </Tap>

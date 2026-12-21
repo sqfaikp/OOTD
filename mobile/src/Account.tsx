@@ -14,6 +14,7 @@ import {
 } from './auth';
 import { Input, PasswordFields, passwordHint, passwordValid } from './Login';
 import { ProfileEditor } from './ProfileEditor';
+import { iphonePreview } from './service';
 import { Button, Icon, Row, Sheet, Tap, s, soft } from './ui';
 
 export function Avatar({ account, size = 54 }: { account: Account; size?: number }) {
@@ -163,12 +164,14 @@ export function AccountPanel({
           <Text style={s.muted}>保存后，昵称和头像会同步至当前账号。</Text>
           {!welcome && (
             <View style={s.outline}>
-              <Row title="修改密码" icon="pencil" onPress={() => go('password')} />
+              {!iphonePreview && (
+                <Row title="修改密码" icon="pencil" onPress={() => go('password')} />
+              )}
               {account.canImport && (
                 <Row title="导入旧版数据" icon="history" onPress={() => go('import')} />
               )}
               <Row title="退出登录" icon="back" onPress={() => go('logout')} />
-              <Row title="注销账号" icon="more" onPress={() => go('close')} />
+              {!iphonePreview && <Row title="注销账号" icon="more" onPress={() => go('close')} />}
             </View>
           )}
         </>

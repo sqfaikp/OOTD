@@ -17,8 +17,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "选择衣物照片，用于确认主单品或加入本机衣橱。",
-          "cameraPermission": "拍摄衣物照片，用于确认主单品或加入本机衣橱。",
+          "photosPermission": "选择衣物照片，用于搭配或加入衣橱，保存的照片会随账号同步。",
+          "cameraPermission": "拍摄衣物照片，用于搭配或加入衣橱，保存的照片会随账号同步。",
           "microphonePermission": false
         }
       ]

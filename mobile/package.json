@@ -7,6 +7,7 @@
   "scripts": {
     "start": "expo start",
     "ios": "expo start --ios",
+    "iphone": "node scripts/iphone.mjs",
     "android": "expo start --android",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",

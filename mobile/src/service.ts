@@ -215,5 +215,6 @@ export function fastApi(base: string) {
 }
 export const endpoint: string =
   process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/$/, '') || 'http://127.0.0.1:8000';
+export const iphonePreview = process.env.EXPO_PUBLIC_IPHONE_PREVIEW === '1';
 export const remote = fastApi(endpoint);
 export const stylist: Stylist = remote;
