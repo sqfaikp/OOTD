@@ -90,7 +90,7 @@ try {
   });
   await register(page, phone, false);
   await tab('我的');
-  await text('0 套 · 本机保存').waitFor();
+  await text('0 套 · 收藏图长期保留').waitFor();
   await click('账号设置');
   await fill('昵称', '清风');
   const chooser = page.waitForEvent('filechooser');
@@ -106,14 +106,22 @@ try {
   await click('取消');
   await page.reload();
   await text('173 cm').waitFor();
-  await text('1 套 · 本机保存').waitFor();
-  await text('1 条 · 本机保存').waitFor();
+  await text('1 套 · 收藏图长期保留').waitFor();
+  await text('1 条 · 最多 50 条').waitFor();
   await text('清风').waitFor();
   await page.getByLabel('头像', { exact: true }).waitFor();
   await page.screenshot({ path: 'dist-api/checks/account.png' });
   await tab('衣橱');
   await text('旧版白衬衫').waitFor();
+  await click('旧版白衬衫');
+  await click('移出衣橱');
+  await click('确认移出衣橱');
+  await text('0 件').waitFor();
   await tab('我的');
+  await click('回收站');
+  await click('恢复');
+  await text('暂无可恢复的记录').waitFor();
+  await click('关闭');
   await logout();
   await page.setViewportSize({ width: 320, height: 640 });
   await click('注册新账号');
@@ -149,11 +157,20 @@ try {
   await click('跳过');
   await click('跳过画像');
   await tab('我的');
-  await text('0 套 · 本机保存').waitFor();
-  await text('0 条 · 本机保存').waitFor();
+  await text('0 套 · 收藏图长期保留').waitFor();
+  await text('0 条 · 最多 50 条').waitFor();
   assert.equal(await text('173 cm').count(), 0);
   await tab('衣橱');
   await text('0 件').waitFor();
+  await tab('我的');
+  await click('账号设置');
+  await click('注销账号');
+  await fill('当前密码', 'Closet1234');
+  await click('确认申请注销');
+  await text('账号注销申请已提交').waitFor();
+  await page.reload();
+  await text('账号注销申请已提交').waitFor();
+  await click('撤销注销');
   await tab('我的');
   await logout();
   await passwordLogin(page, 'Closet1234');
@@ -163,6 +180,19 @@ try {
   other.setDefaultTimeout(6000);
   await other.goto(origin);
   await passwordLogin(other, 'Closet1234');
+  await text('我的', other).click();
+  for (const label of ['173 cm', '清风', '1 条 · 最多 50 条', '1 套 · 收藏图长期保留', '已同步'])
+    await text(label, other).waitFor();
+  await other.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await other.context().setOffline(true);
+  await text('离线浏览', other).waitFor();
+  await other.reload();
+  await text('离线浏览', other).waitFor();
+  await text('旧版白衬衫', other).waitFor();
+  await click('收藏', other);
+  await text('工作日', other).waitFor();
+  await other.context().setOffline(false);
+  await text('我的', other).waitFor();
   await click('账号设置');
   await click('修改密码');
   await fill('原密码', 'Closet1234');
@@ -202,7 +232,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: login gate, avatar, nickname, legacy import, account switching, device revocation, SMS, reset and password sign-in',
+    'PASS: restore, revoke closure, cross-device sync, offline reload, reconnect, login gate, avatar, nickname, legacy import, account switching, device revocation, SMS, reset and password sign-in',
   );
 } catch (e) {
   console.error((await page.locator('body').innerText()).slice(-600));

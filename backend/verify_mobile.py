@@ -6,6 +6,7 @@ import socket
 import subprocess
 import tempfile
 import threading
+from contextlib import nullcontext
 from pathlib import Path
 
 import uvicorn
@@ -15,6 +16,7 @@ from app.database import Database, digest
 from app.main import create_app
 from app.providers import Providers
 from launch_ai import export_web, serve_web
+from migrate import sandbox_postgres
 from tests.fakes import simulated
 
 MOBILE = Path(__file__).resolve().parents[1] / "mobile"
@@ -23,12 +25,18 @@ MOBILE = Path(__file__).resolve().parents[1] / "mobile"
 def run():
     parser = argparse.ArgumentParser()
     parser.add_argument("--mock-ai", action="store_true")
-    mock = parser.parse_args().mock_ai
+    parser.add_argument("--postgres", action="store_true")
+    args = parser.parse_args()
+    mock = args.mock_ai
     services, calls = simulated() if mock else (Providers(), [])
-    with tempfile.TemporaryDirectory() as folder, socket.socket() as sock:
+    with (
+        tempfile.TemporaryDirectory() as folder,
+        socket.socket() as sock,
+        sandbox_postgres() if args.postgres else nullcontext() as pg,
+    ):
         sock.bind(("127.0.0.1", 0))
         endpoint = f"http://127.0.0.1:{sock.getsockname()[1]}"
-        db = Path(folder) / "test.sqlite3"
+        db = pg or Path(folder) / "test.sqlite3"
         directory = MOBILE / "dist-api"
         export_web(endpoint, directory)
         if not mock:
@@ -49,7 +57,13 @@ def run():
                     (old,),
                 )
         api = serve_web(
-            create_app(db, providers=services, mock_sms=True, import_phone="13900000241"),
+            create_app(
+                db,
+                providers=services,
+                mock_sms=True,
+                import_phone="13900000241",
+                media_dir=Path(folder) / "media",
+            ),
             directory,
             endpoint,
         )

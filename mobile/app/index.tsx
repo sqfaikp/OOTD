@@ -296,7 +296,7 @@ export default function Home() {
                     <Button icon="camera" title="拍照" onPress={() => photos.pick(true)} />
                     <Button icon="image" title="从相册选" onPress={() => photos.pick(false)} />
                   </View>
-                  <Text style={s.muted}>照片默认留在本机，不会自动入橱</Text>
+                  <Text style={s.muted}>生成搭配后照片随记录同步，不会自动入橱</Text>
                 </View>
                 <View style={s.outline}>
                   <Row

@@ -102,7 +102,7 @@ export default function Wardrobe() {
                     ? categories[item.category] + ' · 文字录入'
                     : remote
                       ? '后端录入'
-                      : '本机录入'}
+                      : '手动录入'}
               </Text>
             </Tap>
           ))}

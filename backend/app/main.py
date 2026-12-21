@@ -1,6 +1,7 @@
+import asyncio
 import logging
 import os
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Annotated
 
@@ -9,7 +10,9 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from . import library
 from .accounts import access_owner, accounts
+from .config import database_target, redis_target
 from .database import Database
 from .deepseek import DeepSeekPlanner, Identification, identify
 from .models import Garment, GarmentFields, Request, Result
@@ -30,19 +33,40 @@ DISABLED = Providers()
 
 
 def create_app(
-    path: Path,
+    path: Path | str,
     planner: Planner = rules,
     *,
     providers: Providers = DISABLED,
     mock_sms: bool = False,
     import_phone: str | None = None,
+    media_dir: Path | None = None,
+    redis_url: str | None = None,
 ) -> FastAPI:
     db = Database(path)
+    if media_dir:
+        db.media = media_dir
+
+    async def periodic_cleanup():
+        while True:
+            await asyncio.sleep(300)
+            try:
+                await asyncio.to_thread(library.cleanup, db)
+            except Exception:
+                logging.getLogger("uvicorn.error").exception("Library cleanup failed")
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         db.initialize()
-        yield
+        await asyncio.to_thread(library.cleanup, db)
+        cleanup_task = asyncio.create_task(periodic_cleanup())
+        try:
+            yield
+        finally:
+            cleanup_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup_task
+            if db.engine:
+                db.engine.dispose()
 
     api = FastAPI(title="OOTD", version="0.1.0", lifespan=lifespan)
     api.add_middleware(
@@ -67,7 +91,8 @@ def create_app(
         return result
 
     owner = access_owner(db, mock_sms)
-    api.include_router(accounts(db, owner, mock_sms, import_phone))
+    api.include_router(accounts(db, owner, mock_sms, import_phone, redis_url))
+    api.include_router(library.routes(db, owner))
 
     Owner = Annotated[str, Depends(owner)]
 
@@ -195,7 +220,7 @@ def create_app(
 
     @api.delete("/v1/garments/{key}", status_code=204)
     def delete_item(key: str, user: Owner) -> Response:
-        if not db.remove(user, key):
+        if not library.remove_garment(db, user, key):
             raise HTTPException(404, "衣物不存在")
         return Response(status_code=204)
 
@@ -229,7 +254,8 @@ def create_app(
 
 
 app = create_app(
-    Path(os.environ.get("OOTD_DB", ROOT / "data" / "ootd.sqlite3")),
+    database_target(),
+    redis_url=redis_target(),
     providers=Providers.environment(),
     mock_sms=os.environ.get("OOTD_ENV") == "development" and os.environ.get("OOTD_MOCK_SMS") == "1",
     import_phone=os.environ.get("OOTD_IMPORT_PHONE"),

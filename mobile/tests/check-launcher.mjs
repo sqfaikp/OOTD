@@ -27,7 +27,9 @@ try {
     ];
     if (
       url.origin === origin &&
-      (!url.pathname.startsWith('/v1/') || allowed.includes(request.method() + ' ' + url.pathname))
+      (!url.pathname.startsWith('/v1/') ||
+        url.pathname.startsWith('/v1/library') ||
+        allowed.includes(request.method() + ' ' + url.pathname))
     )
       return route.continue();
     blocked.push(url.pathname);

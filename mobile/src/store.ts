@@ -4,13 +4,26 @@ import { localId, pack, unpack, type Library, type Snapshot } from './archive';
 import { readLibrary, writeLibrary } from './libraryStorage';
 import { describeProfile, type Profile } from './profile';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { samples, type Item, type Query, type Session } from './domain';
-import { endpoint, remote, stylist, ApiError, type Capabilities } from './service';
+import { type Item, type Query, type Session } from './domain';
+import { equal, mergeLibrary, mediaRefs, normalize, type TrashItem } from './sync';
+import { referencePhoto } from './references';
+import {
+  endpoint,
+  remote,
+  stylist,
+  ApiError,
+  NetworkError,
+  SyncConflict,
+  type Capabilities,
+} from './service';
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
 type State = Library & {
   ready: boolean;
+  trash: TrashItem[];
+  offline: boolean;
+  cloudStatus: string;
   syncing: boolean;
   capabilities: Capabilities;
   warning: string;
@@ -23,6 +36,9 @@ type State = Library & {
 };
 export const useStudio = create<State>(() => ({
   owned: [],
+  trash: [],
+  offline: false,
+  cloudStatus: '等待同步',
   syncing: false,
   capabilities: { deepseek: false, seedream: false },
   preference: '',
@@ -46,29 +62,146 @@ export const serverId = Array.from(endpoint, (c) =>
 let accountId = '';
 let epoch = 0;
 
+let base: Library | undefined;
+let syncingCloud: Promise<void> | undefined;
+let queued = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleSync() {
+  update({ cloudStatus: '等待同步' });
+  clearTimeout(timer);
+  timer = setTimeout(() => void syncNow(), 150);
+}
+export function syncNow() {
+  if (!accountId || !libraryId) return Promise.resolve();
+  if (syncingCloud) {
+    queued = true;
+    return syncingCloud;
+  }
+  const version = epoch;
+  syncingCloud = (async () => {
+    let attempts = 0;
+    do {
+      if (++attempts > 5) {
+        update({ cloudStatus: '未同步', warning: '其他设备正在更新，稍后将自动重试。' });
+        break;
+      }
+      queued = false;
+      try {
+        await reconcile(version);
+      } catch (e) {
+        if (version !== epoch) return;
+        if (e instanceof NetworkError) update({ offline: true });
+        update({
+          cloudStatus: '未同步',
+          warning: e instanceof Error ? e.message : '同步失败，请稍后重试。',
+        });
+        break;
+      }
+    } while (queued && epoch === version);
+  })().finally(() => {
+    if (epoch === version) syncingCloud = undefined;
+  });
+  return syncingCloud;
+}
+
+async function reconcile(version: number) {
+  await writes;
+  if (version !== epoch) return;
+  if (get().storageWarning) throw Error(get().storageWarning);
+  const writesAtStart = writes;
+  const local = previous;
+  update({ cloudStatus: '同步中' });
+  let server = await remote.library();
+  if (version !== epoch) return;
+  const localDoc: Library | undefined = local ? JSON.parse(local.json) : undefined;
+  const merged = mergeLibrary(base, localDoc, server.document);
+  if (!equal(merged, server.document)) {
+    const existing = mediaRefs(server.document);
+    for (const [id, render] of mediaRefs(merged)) {
+      if (existing.has(id)) continue;
+      const uri = local?.media.get(id);
+      if (!uri) throw Error('本机图片读取失败，请重新打开应用。');
+      const image = uri.startsWith('data:')
+        ? uri
+        : await referencePhoto({ id, name: '照片', category: 'top', uri }, render ? 2560 : 1440);
+      if (version !== epoch) return;
+      if (!image) throw Error('照片无法读取。');
+      await remote.upload(id, image, render);
+    }
+    if (version !== epoch) return;
+    try {
+      server = await remote.sync({ ...server, document: merged });
+    } catch (e) {
+      if (e instanceof SyncConflict) {
+        queued = true;
+        return;
+      }
+      throw e;
+    }
+  }
+  if (version !== epoch) return;
+  const data = server.document;
+  const media = new Map<string, string>();
+  for (const id of mediaRefs(data).keys()) {
+    if (version !== epoch) return;
+    const image = local?.media.get(id) ?? (await remote.download(id)).image;
+    media.set(id, image);
+  }
+  if (version !== epoch) return;
+  // Serialize cache updates with user edits. If a change arrived in flight, merge again.
+  if (local !== previous || writesAtStart !== writes) {
+    queued = true;
+    return;
+  }
+  if (!equal(localDoc, data)) {
+    const next = { json: JSON.stringify(data), media };
+    const restored = unpack(next);
+    const sameSession = equal(localDoc?.session, data.session);
+    applying = true;
+    update({
+      ...restored,
+      profile: restored.profile,
+      profileRevision: restored.profileRevision,
+      session: sameSession ? get().session : restored.session,
+      main: sameSession ? get().main : restored.session?.query.main,
+    });
+    applying = false;
+    await persist(next);
+  }
+  if (version !== epoch) return;
+  if (get().storageWarning) throw Error(get().storageWarning);
+  base = data;
+  await AsyncStorage.setItem(pointer + '.base', JSON.stringify(data));
+  if (version === epoch)
+    update({ trash: server.trash, cloudStatus: '已同步', offline: false, warning: '' });
+}
+
+export async function restoreTrash(id: string) {
+  const version = epoch;
+  await syncNow();
+  if (version !== epoch || get().cloudStatus !== '已同步') throw Error('请先完成同步。');
+  await remote.restore(id);
+  if (version === epoch) await syncNow();
+}
+
 export async function refreshWardrobe() {
   if (!accountId || get().syncing) return;
   const version = epoch;
   update({ syncing: true });
   try {
-    const [rows, capabilities] = await Promise.all([remote.list(), remote.capabilities()]);
-    if (epoch !== version) return;
-    update({ capabilities });
-    const cached = new Map(get().owned.map((item) => [item.id, item]));
-    const inventory = rows.map(({ id, name, category }) => ({
-      id,
-      name,
-      category,
-      uri: cached.get(id)?.uri,
-      details: cached.get(id)?.details,
-      keyword: samples.find((x) => x.id === id)?.keyword,
-    }));
-    await save({ owned: inventory });
+    const capabilities = await remote.capabilities();
+    if (version !== epoch) return;
+    update({ capabilities, offline: false });
+    await syncNow();
   } catch (e) {
-    if (epoch === version)
-      update({ warning: e instanceof ApiError ? e.message : '同步失败，请检查本机存储后重试。' });
+    if (version === epoch)
+      update({
+        offline: e instanceof NetworkError,
+        warning: e instanceof Error ? e.message : '同步失败。',
+      });
   } finally {
-    if (epoch === version) update({ syncing: false });
+    if (version === epoch) update({ syncing: false });
   }
 }
 let pointer = '';
@@ -79,6 +212,9 @@ let writes = Promise.resolve();
 export async function unloadWardrobe() {
   epoch++;
   generation++;
+  clearTimeout(timer);
+  syncingCloud = undefined;
+  base = undefined;
   await writes;
   accountId = '';
   previous = undefined;
@@ -86,12 +222,15 @@ export async function unloadWardrobe() {
   update(useStudio.getInitialState(), true);
 }
 
-export async function loadWardrobe(id: string) {
+export async function loadWardrobe(id: string, offline = false) {
   await unloadWardrobe();
   accountId = id;
   const version = epoch;
   pointer = legacyKey + '.account.' + id + '.library.v2';
   try {
+    const savedBase = await AsyncStorage.getItem(pointer + '.base');
+    if (version !== epoch) return;
+    base = savedBase ? JSON.parse(savedBase) : undefined;
     const saved = await AsyncStorage.getItem(pointer);
     const snapshot = saved ? await readLibrary(saved) : undefined;
     if (epoch !== version) return;
@@ -99,7 +238,13 @@ export async function loadWardrobe(id: string) {
     if (snapshot) {
       const data = unpack(snapshot);
       previous = snapshot;
-      update({ ...data, main: data.session?.query.main });
+      update({
+        ...data,
+        history: data.history.slice(0, 50).map(normalize),
+        favorites: data.favorites.map(normalize),
+        session: data.session ? normalize(data.session) : undefined,
+        main: data.session?.query.main,
+      });
     }
     libraryId = saved || localId();
   } catch {
@@ -107,6 +252,17 @@ export async function loadWardrobe(id: string) {
       update({ storageWarning: '读取本机记录失败，已暂停保存以保护原数据。请重新打开应用。' });
   }
   if (epoch !== version) return;
+  if (offline) {
+    update({ ready: true, offline: true });
+    return;
+  }
+  if (previous) {
+    update({ ready: true });
+    // Persist retention changes to an older device index before starting the merge.
+    await persist();
+    if (epoch === version) void refreshWardrobe();
+    return;
+  }
   await refreshWardrobe();
   if (epoch === version) update({ ready: true });
 }
@@ -132,11 +288,12 @@ export async function importLegacy(claim: (legacy: string) => Promise<void>) {
       ...a,
       ...b.filter((x) => !a.some((y) => y.id === x.id && y.index === x.index)),
     ];
-    const current = state.session ?? data.session;
+    const selected = state.session ?? data.session;
+    const current = selected ? normalize(selected) : undefined;
     update({
       owned: [...state.owned, ...data.owned.filter((x) => !state.owned.some((y) => y.id === x.id))],
-      history: merge(state.history, data.history),
-      favorites: merge(state.favorites, data.favorites),
+      history: merge(state.history, data.history).slice(0, 50).map(normalize),
+      favorites: merge(state.favorites, data.favorites).map(normalize),
       profile: state.profile ?? data.profile,
       profileRevision: state.profile ? state.profileRevision : data.profileRevision,
       preference: state.preference || data.preference,
@@ -150,11 +307,12 @@ export async function importLegacy(claim: (legacy: string) => Promise<void>) {
   if (epoch === version) await refreshWardrobe();
 }
 
-function persist() {
+let applying = false;
+function persist(incoming?: Snapshot) {
   if (!libraryId) return writes;
   writes = writes
     .then(async () => {
-      const next = pack(get(), previous);
+      const next = incoming ?? pack(get(), previous);
       if (next.json === previous?.json) {
         if (get().storageWarning) update({ storageWarning: '' });
         return;
@@ -170,6 +328,7 @@ function persist() {
         previous = next;
       }
       previous = next;
+      if (!incoming && !get().offline) scheduleSync();
       update({ storageWarning: '' });
     })
     .catch(() =>
@@ -180,6 +339,7 @@ function persist() {
 
 useStudio.subscribe((state, before) => {
   if (
+    !applying &&
     state.ready &&
     (state.session !== before.session ||
       state.history !== before.history ||
@@ -212,8 +372,12 @@ export async function changeGarment(action: 'create' | 'edit' | 'remove', item: 
   if (get().syncing) throw new ApiError('正在同步衣橱，请稍后再试。');
   update({ syncing: true });
   try {
-    if (action === 'remove') await remote.remove(item.id);
-    else await remote[action](item);
+    if (action === 'remove') {
+      await syncNow();
+      if (epoch !== version || get().cloudStatus !== '已同步')
+        throw new ApiError('请先完成同步后再移出。');
+      await remote.remove(item.id);
+    } else await remote[action](item);
     if (epoch !== version) return;
     const owned = get().owned;
     if (action === 'create') await save({ owned: [item, ...owned] });
@@ -256,7 +420,7 @@ export function rememberEdit(session: Session) {
   const { favorites, history } = get();
   const rendered = session.looks[session.index]?.rendered;
   const recent = history.filter((s) => s.id !== session.id);
-  // Keep the source in reach when recreating the oldest of 15 saved outfits.
+  // Keep the source in reach when recreating the oldest of 50 saved outfits.
   if (session.originalLook && recent.length === history.length) {
     const source = recent.findIndex((s) => s.id === session.originalLook?.sessionId);
     if (source > 0) recent.unshift(...recent.splice(source, 1));
@@ -266,7 +430,7 @@ export function rememberEdit(session: Session) {
     favorites: rendered
       ? favorites.map((f) => (f.id === session.id && keyFor(f) === keyFor(session) ? session : f))
       : favorites,
-    history: [session, ...recent].slice(0, 15),
+    history: [session, ...recent].slice(0, 50),
   });
 }
 export function keyFor(s: Session) {

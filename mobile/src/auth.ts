@@ -1,8 +1,18 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
-import { ApiError, endpoint, remote } from './service';
-import { importLegacy, loadWardrobe, serverId, unloadWardrobe } from './store';
+import { ApiError, endpoint, remote, NetworkError } from './service';
+import {
+  importLegacy,
+  loadWardrobe,
+  serverId,
+  unloadWardrobe,
+  useStudio,
+  update,
+  syncNow,
+  refreshWardrobe,
+} from './store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export type Account = {
   id: string;
@@ -10,6 +20,7 @@ export type Account = {
   nickname: string;
   avatar: string | null;
   canImport: boolean;
+  deleteAt?: number;
 };
 type Session = { access: string; refresh?: string; account: Account };
 type Purpose = 'login' | 'reset';
@@ -49,7 +60,7 @@ async function request<T>(path: string, body: unknown, access?: string): Promise
     return data;
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    throw new ApiError('无法连接账号服务，请检查网络或启动 OOTD 后端。');
+    throw new NetworkError('无法连接账号服务，请检查网络或启动 OOTD 后端。');
   } finally {
     clearTimeout(timer);
   }
@@ -57,6 +68,12 @@ async function request<T>(path: string, body: unknown, access?: string): Promise
 
 // Browsers keep only the account id in local storage. The refresh credential is HttpOnly.
 async function saveDevice(session?: Session) {
+  if (session && !session.account.deleteAt)
+    await AsyncStorage.setItem(
+      key + '.offline',
+      JSON.stringify({ id: session.account.id, until: Date.now() + 7 * 86400000 }),
+    );
+  else await AsyncStorage.removeItem(key + '.offline');
   if (web) {
     if (session) localStorage.setItem(key, session.account.id);
     else localStorage.removeItem(key);
@@ -84,7 +101,8 @@ async function enter(session: Session, welcome = false) {
   active = session;
   remote.setAuthorization(authorize);
   set({ loading: true, error: '' });
-  await loadWardrobe(session.account.id);
+  if (session.account.deleteAt) await unloadWardrobe();
+  else await loadWardrobe(session.account.id);
   if (ticket === generation) set({ account: session.account, loading: false, welcome });
 }
 
@@ -98,6 +116,18 @@ export function restore() {
       await enter(session);
     } catch (e) {
       if (e instanceof Expired) return clear();
+      if (e instanceof NetworkError) {
+        const entry = await AsyncStorage.getItem(key + '.offline')
+          .then((raw) => JSON.parse(raw || 'null'))
+          .catch(() => null);
+        if (entry?.until > Date.now() && (!web || localStorage.getItem(key) === entry.id)) {
+          await loadWardrobe(entry.id, true);
+          return set({
+            loading: false,
+            account: { id: entry.id, phone: '', nickname: '', avatar: null, canImport: false },
+          });
+        }
+      }
       set({ loading: false, error: '无法恢复登录，请检查网络并重试。' });
     }
   })());
@@ -112,9 +142,19 @@ async function renew() {
     if (ticket !== generation) return;
     if (fresh.account.id !== session.account.id) throw new Expired('账号已切换，请重新登录。');
     active = fresh;
+    if (session.account.deleteAt && !fresh.account.deleteAt) {
+      await enter(fresh);
+      return;
+    }
+    if (fresh.account.deleteAt) {
+      await saveDevice(fresh);
+      await unloadWardrobe();
+    }
     set({ account: fresh.account });
   } catch (e) {
     if (ticket === generation && e instanceof Expired) await clear(e.message);
+    if (ticket === generation && e instanceof NetworkError && !session.account.deleteAt)
+      update({ offline: true });
     throw e;
   }
 }
@@ -127,15 +167,28 @@ async function authorize(retry = false, previous?: string) {
     }));
   }
   if (ticket !== generation || !active) throw new ApiError('请先登录。');
+  if (active.account.deleteAt) throw new ApiError('账号已申请注销。');
   return active.access;
 }
 remote.setAuthorization(authorize);
 
-export function checkDevice() {
-  if (active)
-    void authorize(true, active.access).catch(() => {
-      /* Retry on the next protected request. */
-    });
+export async function checkDevice() {
+  if (!useAuth.getState().account) return;
+  try {
+    if (!active) {
+      const session = await request<Session>(
+        'refresh',
+        web ? {} : { refresh: await SecureStore.getItemAsync(key) },
+      );
+      if (session.account.id !== useAuth.getState().account?.id) return clear();
+      return await enter(session);
+    }
+    if (active.account.deleteAt) return await renew();
+    await authorize(true, active.access);
+    if (!useStudio.getState().busy) await refreshWardrobe();
+  } catch (e) {
+    if (e instanceof Expired) await clear(e.message);
+  }
 }
 
 async function secured<T>(path: string, body: unknown) {
@@ -189,8 +242,27 @@ export async function login(phone: string, password: string) {
   await enter(await request<Session>('login', { phone, password }));
 }
 export async function logout() {
+  if (!active?.account.deleteAt) await syncNow();
   await request('logout', { refresh: active?.refresh });
   await clear();
+}
+export async function requestClosure(password: string) {
+  await syncNow();
+  if (!active || useStudio.getState().cloudStatus !== '已同步')
+    throw new ApiError('请先完成同步。');
+  const { deleteAt } = await secured<{ deleteAt: number }>('close', { password });
+  if (!active) return;
+  active.account = { ...active.account, deleteAt };
+  set({ account: active.account });
+  await saveDevice(active);
+  await unloadWardrobe();
+}
+export async function cancelClosure() {
+  if (!active) return;
+  await renew();
+  if (!active?.account.deleteAt) return;
+  const account = await request<Account>('cancel-close', {}, active.access);
+  await enter({ ...active, account });
 }
 export async function changePassword(current: string, password: string) {
   const ticket = generation;

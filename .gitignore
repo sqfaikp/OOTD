@@ -1,5 +1,6 @@
 # Local data, model outputs and generated prototype
 /output/
+/backend/data/
 /OOTD.html
 *.sqlite*
 *.db

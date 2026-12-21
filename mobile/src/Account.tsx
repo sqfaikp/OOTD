@@ -4,6 +4,7 @@ import * as Picker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import {
   changePassword,
+  requestClosure,
   dismissWelcome,
   editAccount,
   logout,
@@ -58,7 +59,7 @@ async function pickAvatar() {
   }
 }
 
-type Panel = 'info' | 'password' | 'logout' | 'import' | 'profile';
+type Panel = 'info' | 'password' | 'logout' | 'import' | 'profile' | 'close';
 export function AccountPanel({
   account,
   close,
@@ -125,6 +126,7 @@ export function AccountPanel({
     info: welcome ? '设置个人资料' : '账号设置',
     password: '修改密码',
     logout: '退出登录',
+    close: '注销账号',
     import: '导入旧版数据',
   }[panel];
   return (
@@ -166,6 +168,7 @@ export function AccountPanel({
                 <Row title="导入旧版数据" icon="history" onPress={() => go('import')} />
               )}
               <Row title="退出登录" icon="back" onPress={() => go('logout')} />
+              <Row title="注销账号" icon="more" onPress={() => go('close')} />
             </View>
           )}
         </>
@@ -181,6 +184,21 @@ export function AccountPanel({
           />
           <PasswordFields {...{ password, confirm, setPassword, setConfirm }} />
           <Text style={s.muted}>修改后其他设备需重新登录。</Text>
+        </>
+      )}
+      {panel === 'close' && (
+        <>
+          <Text style={s.body}>
+            提交后暂停使用，7
+            天内可登录撤销。冷静期结束后，账号、衣橱、画像、对话、收藏、回收站及关联图片会从服务端永久删除。
+          </Text>
+          <Input
+            label="当前密码"
+            secret
+            value={current}
+            onChangeText={setCurrent}
+            autoComplete="current-password"
+          />
         </>
       )}
       {panel === 'logout' && (
@@ -201,31 +219,35 @@ export function AccountPanel({
           title={
             busy
               ? '请稍候…'
-              : panel === 'info'
-                ? welcome
-                  ? '下一步'
-                  : '保存资料'
-                : panel === 'password'
-                  ? '确认修改'
-                  : panel === 'logout'
-                    ? '确认退出'
-                    : '确认导入'
+              : panel === 'close'
+                ? '确认申请注销'
+                : panel === 'info'
+                  ? welcome
+                    ? '下一步'
+                    : '保存资料'
+                  : panel === 'password'
+                    ? '确认修改'
+                    : panel === 'logout'
+                      ? '确认退出'
+                      : '确认导入'
           }
           black
           disabled={busy}
           onPress={() =>
             run(
-              panel === 'info'
-                ? save
-                : panel === 'password'
-                  ? change
-                  : panel === 'logout'
-                    ? logout
-                    : async () => {
-                        await migrate();
-                        go('info');
-                        setMessage('旧版数据已导入。');
-                      },
+              panel === 'close'
+                ? () => requestClosure(current)
+                : panel === 'info'
+                  ? save
+                  : panel === 'password'
+                    ? change
+                    : panel === 'logout'
+                      ? logout
+                      : async () => {
+                          await migrate();
+                          go('info');
+                          setMessage('旧版数据已导入。');
+                        },
             )
           }
         />

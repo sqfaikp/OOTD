@@ -1,6 +1,9 @@
 import { Tabs } from 'expo-router';
 import { useEffect } from 'react';
-import { ActivityIndicator, AppState } from 'react-native';
+import { ActivityIndicator, AppState, Platform } from 'react-native';
+import { useStudio, update } from '../src/store';
+import { endpoint } from '../src/service';
+import { Offline, PendingClosure } from '../src/LibraryPages';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { restore, watchTabs, checkDevice, useAuth, dismissWelcome } from '../src/auth';
@@ -10,20 +13,41 @@ import { Icon, ink, line } from '../src/ui';
 
 export default function Layout() {
   const { account, loading, welcome } = useAuth();
+  const offline = useStudio((s) => s.offline);
   const { bottom } = useSafeAreaInsets();
   useEffect(() => {
     void restore();
     const stop = watchTabs();
+    const tick = () => {
+      if (AppState.currentState === 'active') void checkDevice();
+    };
+    const timer = setInterval(tick, 30000);
+    const disconnected = () => {
+      if (useAuth.getState().account) update({ offline: true });
+    };
+    if (Platform.OS === 'web') {
+      if (location.origin === endpoint && 'serviceWorker' in navigator)
+        void navigator.serviceWorker.register('/offline.js').catch(() => {});
+      window.addEventListener('online', tick);
+      window.addEventListener('offline', disconnected);
+    }
     const listener = AppState.addEventListener('change', (state) => {
       if (state === 'active') checkDevice();
     });
     return () => {
       stop?.();
+      clearInterval(timer);
+      if (Platform.OS === 'web') {
+        window.removeEventListener('online', tick);
+        window.removeEventListener('offline', disconnected);
+      }
       listener.remove();
     };
   }, []);
   if (loading) return <ActivityIndicator style={{ flex: 1 }} color={ink} />;
   if (!account) return <Login />;
+  if (account.deleteAt) return <PendingClosure deadline={account.deleteAt} />;
+  if (offline) return <Offline />;
   if (welcome) return <AccountPanel account={account} welcome close={dismissWelcome} />;
   return (
     <>

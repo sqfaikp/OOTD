@@ -1,12 +1,31 @@
 # OOTD · FastAPI 服务
 
-为 [移动端](../mobile/README.md) 提供手机号账号、个人衣橱和两种搭配推荐。Python 3.13、FastAPI、Pydantic、SQLite。常规启动只运行本地规则，即使环境中有模型密钥也不会发起计费请求。
+为 [移动端](../mobile/README.md) 提供手机号账号、个人衣橱和两种搭配推荐。Python 3.13、FastAPI、Pydantic、SQLAlchemy、Alembic、PostgreSQL 和 Redis。常规启动只运行本地规则，即使环境中有模型密钥也不会发起计费请求。
 
 ## 数据库选型
 
 正式环境的主数据库选用 **PostgreSQL**，不引入 MySQL。后续建设穿搭案例库时，在同一数据库启用 **pgvector**，用于存储和检索单品及整套穿搭的特征向量。案例采集与多模态 RAG 仍暂缓。
 
-当前开发环境继续使用 SQLite，尚未迁移数据或启用 pgvector。
+本机用 Docker Desktop 运行 PostgreSQL 17 和 Redis 7。只监听回环地址，端口分别为 55439 和 56389。Redis 用于短信请求限流，失联时仍通过数据库限流。尚未部署公网服务或接入 OSS。
+
+首次安装 Python 依赖后，在 backend 目录执行下列命令。迁移旧库前先停止旧服务，避免复制过程中仍有写入。
+
+```powershell
+.\.venv\Scripts\python.exe init_local.py
+docker compose --env-file data/.env up -d --wait
+if (Test-Path data/ootd.sqlite3) { .\.venv\Scripts\python.exe migrate.py }
+.\.venv\Scripts\python.exe migrate.py --activate
+```
+
+- 初始化只在首次生成 data/.env。数据库使用 Docker 命名卷。请备份凭证、数据库与 data/media，不要删除卷。干跑用临时 schema 逐表比对旧库，完成后删除这个临时 schema。激活时仅向空库导入并校验，成功后写入 data/postgres.enabled。原 SQLite 文件保留，之后不会双写。已启用媒体存储的 SQLite 需单独迁移图片，脚本会拒绝直接复制。
+- 已激活的本机启动器会在 PostgreSQL 未运行时尝试启动 Docker 和本项目容器。独立运行 Uvicorn 前请先启动容器。设置 OOTD_DATABASE_URL（postgresql+psycopg 格式）和 OOTD_REDIS_URL 可改用指定实例。没有连接配置和激活标记时保留 SQLite 兼容模式，供旧环境和隔离测试使用。已激活后不会在故障时切回旧库。
+
+## 账号同步和数据保留
+
+- 数据按登录账号隔离。服务端保存库存、昵称和头像、四项画像、偏好、缺口确认、最近 50 条对话、收藏以及每套原版与最近 5 个修改版本。快照使用版本号防止并发覆盖，冲突返回 409，由客户端重新合并。库存以 garments 表为准，快照不能增加衣物。
+- 图片经服务端校正方向、压缩为 JPEG 后按账号保存在 data/media，库存及对话照片长边最多 1440 像素，试穿图最多 2560 像素。数据库保存图片编号与首传时间。普通试穿图保留 30 天，收藏中的对应搭配受保护，取消收藏后恢复按首传时间计算。清理图片不删除穿搭清单。
+- 移出衣物、清除历史、取消收藏后可以在 7 天内从回收站恢复。历史搭配引用的单品图继续保留。过期清理在启动时及运行期间每 5 分钟执行一次。失去所有引用的图片在上传满 1 小时后清理。
+- 申请注销需要当前密码，7 天内可登录撤销。冷静期内暂停业务访问，到期后清理服务端账号及关联资料。旧 SQLite 备份、设备离线缓存和第三方服务持有的数据不会随之远程擦除。
 
 ## 在 Windows 上启动
 
@@ -50,20 +69,24 @@ npm run web
 - 本机不限制 DeepSeek 识图、搭配或 Seedream 试穿的每日次数。每次确认的新请求均可能产生费用。服务商的余额、权限与用量限制仍然有效。
 - AI 版启动时对已配置的服务做 TLS 连接检查，不发送密钥、照片或生成请求。如果系统禁止联网，启动器会停止并提示在普通 Windows 环境运行。TLS 成功仅表示网络和证书可用，无法确认密钥权限、余额或模型输出。
 - 服务端使用账号与请求编号防止重复提交。相同编号只发送一次，重复提交返回 429。确定未发送的连接失败会释放编号，发送后中断则保留编号，不自动重试。方舟的用量、权限或模型开通错误会单独提示。
-- 照片和试穿图不写入 SQLite。调用记录只用于去重及计数。识图与试穿会将确认的图片经后端发给相应服务商，第三方的数据保留规则由其服务条款决定。
+- 同步照片保存在后端的私有文件目录中。调用记录只用于去重及计数。识图与试穿会将确认的图片经后端发给相应服务商，第三方的数据保留规则由其服务条款决定。
 
 ## API 与数据
 
 | 路径 | 行为 |
 | --- | --- |
-| GET /health | 测试 SQLite 表可访问性 |
+| GET /health | 测试当前数据库可访问性 |
 | POST /v1/auth/code、verify | 发送及核验登录或重置验证码。新用户、重置密码流程返回短期票据 |
 | POST /v1/auth/complete、login | 票据注册或重置密码、密码登录 |
 | POST /v1/auth/refresh、logout | 续期、撤销当前设备 |
 | POST /v1/auth/password、import | 修改密码、导入指定账号的旧数据 |
 | PUT /v1/auth/account | 修改昵称及头像 |
+| POST /v1/auth/close、cancel-close | 申请注销、撤销注销 |
+| GET、PUT /v1/library | 读取、按 revision 更新账号快照，返回回收站摘要 |
+| GET、PUT /v1/library/media/{key} | 下载、上传当前账号的图片 |
+| POST /v1/library/restore/{key} | 恢复回收站记录 |
 | GET /v1/garments | 按最新入橱顺序读取自己的库存 |
-| POST /v1/garments | 传入 id、name、category，只有此操作或显式初始化样品会增加库存 |
+| POST /v1/garments | 传入 id、name、category，也可通过导入、恢复或显式初始化样品增加库存 |
 | GET、PUT、DELETE /v1/garments/{id} | 查看、修改名称与类别、移出。PUT 传 name 和 category。样品图片固定，仅可移出 |
 | POST /v1/outfits | 返回 provider 和 looks。每套包含 title、reason、items 和 advice。灵感默认最多三套，衣橱按实际组合最多六套，缺少可用组合返回空数组 |
 | GET /v1/capabilities | 返回 deepseek 和 seedream 开关，不返回密钥或剩余额度 |
@@ -84,7 +107,7 @@ npm run web
 }
 ```
 
-- closet 省略 owned 时读取当前账号的全部库存，空数组表示没有候选。服务端只取请求中的编号，从 SQLite 重新获取属性。失效编号返回 409，含有越权或虚构单品的方案会被丢弃。
+- closet 省略 owned 时读取当前账号的全部库存，空数组表示没有候选。服务端只取请求中的编号，从当前账号库存重新获取属性。失效编号返回 409，含有越权或虚构单品的方案会被丢弃。
 - free 可使用建议单品，不把建议标成库存。搭配决策只接收结构化资料与文字，不接收照片、本机 URI 或密钥。
 - 同一后端可跨设备登录并读取昵称、头像与衣橱清单。衣物照片、画像、收藏、历史及试穿图仍保存在设备上。
 
@@ -92,7 +115,7 @@ npm run web
 
 两种搭配接口的 `count` 可传 1 到 6 的整数。未传时识别本轮文字中的「一套」「2 套」等数量，忽略「第一套」等编号。明确数量时只向模型请求指定套数，所有候选校验、去重、评分后再按数量截取。免费灵感模式有四种模板，不补齐重复或虚构的方案。
 
-DeepSeek 的 `query.intent` 默认是 `plan`，`ask` 只要文字回答，`auto` 可根据需求返回回答或搭配。文字答复包含 `reply` 和空的 `looks`，客户端保留原方案。客户端可传 `history`，最多六对 `user` 和 `assistant` 文本，另传 `current` 表示正在浏览的搭配。历史只作为参考，不会授予衣物访问权限。服务端不保存对话，继续对话仍需逐次确认付费请求。
+DeepSeek 的 `query.intent` 默认是 `plan`，`ask` 只要文字回答，`auto` 可根据需求返回回答或搭配。文字答复包含 `reply` 和空的 `looks`，客户端保留原方案。客户端可传 `history`，最多六对 `user` 和 `assistant` 文本，另传 `current` 表示正在浏览的搭配。历史只作为参考，不会授予衣物访问权限。对话通过账号存档接口单独同步，继续对话仍需逐次确认付费请求。
 
 ## 联网搜索
 
@@ -122,13 +145,13 @@ DeepSeek 的 `query.intent` 默认是 `plan`，`ask` 只要文字回答，`auto`
 
 `POST /v1/try-ons` 可附带 `profile`。例如 `{"heightCm":169,"weightKg":68.5,"bodyType":"健壮","age":36}`。四个字段均可省略，额外字段会被拒绝。身高 80–250 厘米、体重 20–350 公斤，最多一位小数。年龄为 18–120 的整数。体型可选偏瘦、匀称、健壮、微胖、丰满、壮实。
 
-服务端只把本次已填的值写入试穿提示词，不保存画像。未传或全空时延续原先约 25 岁、身高 175–180 厘米、身材匀称的成年男模特。画像保存在客户端，不随识图、对话或库存请求发送。
+试穿接口只把本次已填的值写入提示词。未传或全空时延续原先约 25 岁、身高 175–180 厘米、身材匀称的成年男模特。画像随账号存档单独同步，不随识图、搭配决策或库存请求发送。
 
 调整权重和指南后重启服务。新增特征时同步修改评分函数与[规则测试](tests/test_aesthetics.py)。测试覆盖同色叠穿去重、显眼图案、风格切换、库存不足、后录入单品入选、重复候选过滤与试穿提示。规则不依赖案例库或向量检索。
 
 ## 验证
 
-在 Windows 上通过 60 项后端测试、38 项移动端单元测试、TypeScript 和 Ruff 检查。FastAPI 免费规则和模拟模型两种模式均通过手机尺寸的 Chrome 交互回归，iOS 和 Android 已成功导出 Hermes 包。尚未在设备上测试系统安全存储、网络权限或相机。
+在 Windows 上通过 66 项后端测试、41 项移动端单元测试、TypeScript 和 Ruff 检查。FastAPI 免费规则和模拟模型两种模式均通过手机尺寸的 Chrome 交互回归，iOS 和 Android 已成功导出 Hermes 包。尚未在设备上测试系统安全存储、网络权限或相机。
 
 [单次真实响应与检查结果](verification/deepseek-2026-12-18.json)记录了一次 deepseek-flash 请求。耗时 1.734 秒，输入 471、输出 213 tokens。两套均保留鼠尾草绿夹克和黑色防水防滑鞋。模型分别选择象牙白衬衫与炭灰九分西裤、深灰针织衫与海军蓝长裤，排除了大印花、短裤、麂皮鞋和跑鞋。此案例验证了本次约束遵守情况，不能推算总体准确率或图片还原度。
 
@@ -139,6 +162,8 @@ Set-Location D:\OOTD\backend
 .\.venv\Scripts\python.exe verify_mobile.py
 .\.venv\Scripts\python.exe verify_mobile.py --mock-ai
 ```
+
+要在本机 PostgreSQL 的临时 schema 中复测，在两条 verify_mobile.py 命令中分别加上 `--postgres`。也可设置 `$env:TEST_POSTGRES='1'` 后执行 `.\.venv\Scripts\python.exe -m pytest -q tests/test_library.py`，覆盖账号隔离、冲突、图片过期、库存、恢复及注销。
 
 verify_mobile.py 需要 mobile 已安装 npm 依赖且本机可用 Chrome。它在临时目录建库，启动仅监听本机的 Uvicorn，导出 mobile/dist-api，再用浏览器跑完整交互。验证结束关闭服务，清理临时库，不接触正常使用的数据库。
 

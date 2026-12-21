@@ -102,7 +102,7 @@ export function ManualEntry({
         }
       />
       {duplicate && <Text style={s.notice}>衣橱中已有同名单品，确认后会新增一件。</Text>}
-      {!!remote && <Text style={s.muted}>仅同步编号、名称和类别到后端。</Text>}
+      {!!remote && <Text style={s.muted}>衣物资料和已保存的照片会同步到当前账号。</Text>}
       {!!issue && <Text style={s.notice}>{issue}</Text>}
       <View style={s.row}>
         <Button title="取消" disabled={saving} onPress={close} />
@@ -227,7 +227,7 @@ export function usePhoto(target: 'main' | 'closet') {
           )}
           {pending.details && <Text style={s.notice}>{pending.details}</Text>}
           {remote && target === 'closet' && (
-            <Text style={s.muted}>确认后仅同步编号、名称和类别到后端。</Text>
+            <Text style={s.muted}>确认入橱后，照片会压缩并随衣物资料同步到账号。</Text>
           )}
           {!categoryChosen && <Text style={s.notice}>请选择单品类别</Text>}
           <View style={s.row}>

@@ -11,7 +11,7 @@ export function Collection({ kind, close }: { kind: 'favorites' | 'history'; clo
   return (
     <Sheet title={kind === 'history' ? '历史对话' : '我的收藏'} close={close}>
       <Text style={s.muted}>
-        {history ? '本机保留最近 15 条对话。' : '收藏保存在本机。'}清单可能包含已移出衣橱的单品。
+        {history ? '保留最近 50 条对话。' : '收藏试穿图长期保留。'}清单可能包含已移出衣橱的单品。
       </Text>
       {sessions.length === 0 && <Text style={s.notice}>还没有记录，先去试试 AI 搭配吧。</Text>}
       {sessions.map((session) => {
@@ -43,7 +43,7 @@ export function Collection({ kind, close }: { kind: 'favorites' | 'history'; clo
           <>
             <Text style={s.notice}>
               {history ? '将清空历史并结束当前对话，收藏保留。' : '将清空全部收藏，对话保留。'}
-              未被其他记录使用的图片也会删除。
+              删除的记录可以在 7 天内从回收站恢复。
             </Text>
             <View style={s.row}>
               <Button title="取消" onPress={() => setConfirm(false)} />

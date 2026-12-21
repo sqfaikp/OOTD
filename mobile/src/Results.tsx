@@ -67,7 +67,8 @@ function TryOn({ session, close }: { session: Session; close: () => void }) {
         </View>
       ))}
       <Text style={s.muted}>
-        使用虚拟成年模特，效果仅供参考，不能用于判断实际尺码。试穿图随对话和收藏保存在本机。
+        使用虚拟成年模特，效果仅供参考，不能用于判断实际尺码。试穿图随账号同步，普通图片保留 30
+        天，收藏图片长期保留。
       </Text>
       {error && <Text style={s.notice}>{error}</Text>}
       <View style={s.row}>
@@ -148,11 +149,13 @@ export const Results = memo(function Results({
             const note = isMain
               ? inCloset
                 ? '主单品 · 衣橱'
-                : session.originalLook
-                  ? item.id === 'knit'
-                    ? '示例主单品'
-                    : '外部主单品 · 未入橱'
-                  : '主单品'
+                : item.fromWardrobe || /^W0[1-4]$/.test(item.id) || item.id.startsWith('item-')
+                  ? '主单品 · 已移出衣橱'
+                  : session.originalLook
+                    ? item.id === 'knit'
+                      ? '示例主单品'
+                      : '外部主单品 · 未入橱'
+                    : '主单品'
               : inCloset
                 ? '衣橱 · ' +
                   (/^W0[1-4]$/.test(item.id) ? item.id : item.uri ? '已录入' : '文字录入')

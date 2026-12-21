@@ -1,0 +1,24 @@
+name: ootd-local
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ootd
+      POSTGRES_DB: ootd
+      POSTGRES_PASSWORD: ${OOTD_PASSWORD:?Generate data/.env first}
+    volumes:
+      - database:/var/lib/postgresql/data
+    ports: ["127.0.0.1:55439:5432"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ootd -d ootd"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${OOTD_REDIS_PASSWORD:?Generate data/.env first}", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:56389:6379"]
+    restart: unless-stopped
+volumes:
+  database: {}

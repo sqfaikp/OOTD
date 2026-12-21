@@ -28,6 +28,12 @@ try {
   });
   page.on('request', (r) => {
     if (r.url().includes('/v1/')) {
+      if (r.url().includes('/v1/library')) {
+        if (!r.url().includes('/media/') && /base64,|file:\/\//.test(r.postData() || ''))
+          errors.push('inline image in library');
+        operations.add(r.method() + ' library');
+        return;
+      }
       if (r.url().endsWith('/v1/try-ons')) submittedProfiles.push(r.postDataJSON().profile);
       else if (/"profile"|"heightCm"|"weightKg"|"bodyType"/.test(r.postData() || ''))
         errors.push('profile sent outside try-on');
@@ -142,6 +148,25 @@ try {
     await button('确认生成一张');
     await page.getByTestId('generated-look').waitFor();
     await inspectImage('generated-look', 'tap');
+    await tab('我的');
+    await button('同步数据');
+    await visible('已同步');
+    const second = await browser.newPage();
+    second.setDefaultTimeout(6000);
+    await second.goto(endpoint);
+    await second.getByLabel('手机号', { exact: true }).fill('13900000240');
+    await second.getByLabel('密码', { exact: true }).fill('Closet1234');
+    await second.getByRole('button', { name: '登录', exact: true }).click();
+    const syncedImage = second.getByTestId('generated-look').locator('img');
+    await syncedImage.waitFor({ state: 'attached' });
+    assert.ok(
+      await syncedImage.evaluate(async (img) => {
+        await img.decode();
+        return img.naturalWidth > 0;
+      }),
+    );
+    await second.close();
+    await tab('AI 搭配');
     await button('下一套');
     await visible('模拟休闲');
     assert.equal(await page.getByTestId('generated-look').count(), 0);
@@ -655,19 +680,20 @@ try {
     await button('历史对话');
     await button('清空历史');
     await button('确认清空');
-    await visible('0 条 · 本机保存');
+    await visible('0 条 · 最多 50 条');
     await page.reload();
-    await visible('0 条 · 本机保存');
-    await visible('1 套 · 本机保存');
+    await visible('0 条 · 最多 50 条');
+    await visible('1 套 · 收藏图长期保留');
     await button('我的收藏');
     await button('清空收藏');
     await button('确认清空');
-    await visible('0 套 · 本机保存');
+    await visible('0 套 · 收藏图长期保留');
     await page.reload();
-    await visible('0 套 · 本机保存');
+    await visible('0 套 · 收藏图长期保留');
     for (const operation of [
       'POST auth',
-      'GET garments',
+      'GET library',
+      'PUT library',
       'POST garments',
       'DELETE garments',
       'PUT garments',

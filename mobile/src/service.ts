@@ -10,6 +10,7 @@ import {
 } from './domain.ts';
 import { conversationContext, ruleAnswer, ruleText } from './conversation.ts';
 import type { Profile } from './profile.ts';
+import type { CloudState } from './sync.ts';
 
 export type Capabilities = { deepseek: boolean; seedream: boolean };
 type Identified = Pick<Item, 'name' | 'category' | 'details'>;
@@ -30,6 +31,8 @@ export interface Stylist {
 
 const describe = ({ id, name, category }: Item) => ({ id, name, category });
 export class ApiError extends Error {}
+export class SyncConflict extends ApiError {}
+export class NetworkError extends ApiError {}
 export function fastApi(base: string) {
   let authorize: (retry: boolean, previous?: string) => Promise<string> = async () => '';
   let sessionVersion = 0;
@@ -59,6 +62,13 @@ export function fastApi(base: string) {
       if (res.status === 401 && token && !retryToken)
         return request<T>(path, method, body, timeout, token);
       if (res.status === 401) throw new ApiError('请重新登录。');
+      if (res.status === 409 && path === 'library') throw new SyncConflict('其他设备有更新。');
+      if (!res.ok && path.startsWith('library')) {
+        const problem = await res.json().catch(() => null);
+        throw new ApiError(
+          typeof problem?.detail === 'string' ? problem.detail : '同步失败，请稍后重试。',
+        );
+      }
       if (res.status === 409) throw new ApiError('衣橱资料有变化，请在衣橱页刷新。');
       if (res.status === 422) throw new ApiError('请检查单品资料、参考图和搭配条件。');
       if (res.status === 429) {
@@ -90,7 +100,7 @@ export function fastApi(base: string) {
       if (e instanceof ApiError) throw e;
       if (timeout > 15000)
         throw new ApiError('请求中断，服务可能已计费。请核对用量后再决定是否重试。');
-      throw new ApiError('无法连接 OOTD 服务，请检查网络或启动后端。');
+      throw new NetworkError('无法连接 OOTD 服务，请检查网络或启动后端。');
     } finally {
       clearTimeout(timer);
     }
@@ -101,6 +111,14 @@ export function fastApi(base: string) {
       authorize = callback;
     },
     capabilities: () => request<Capabilities>('capabilities'),
+    library: () => request<CloudState>('library'),
+    sync: (data: CloudState) =>
+      request<CloudState>('library', 'PUT', { revision: data.revision, document: data.document }),
+    upload: (id: string, image: string, render: boolean) =>
+      request('library/media/' + encodeURIComponent(id), 'PUT', { image, render }),
+    download: (id: string) => request<{ image: string }>('library/media/' + encodeURIComponent(id)),
+    restore: (id: string) =>
+      request<CloudState>('library/restore/' + encodeURIComponent(id), 'POST'),
     list: () => request<Item[]>('garments'),
     create: (item: Item) => request<Item>('garments', 'POST', describe(item)),
     edit: ({ id, name, category }: Item) =>

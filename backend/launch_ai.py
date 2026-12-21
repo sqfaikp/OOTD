@@ -1,6 +1,8 @@
 """Serve the Expo web build and model APIs together on this computer only."""
 
 import argparse
+import hashlib
+import json
 import os
 import socket
 import subprocess
@@ -14,6 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from app.config import DATA, database_target, redis_target
 from app.main import ROOT, create_app
 from app.providers import DEEPSEEK_HOST, SEEDREAM_HOST, NotSent, Providers, connect
 
@@ -33,7 +36,13 @@ def export_web(endpoint: str, directory: Path):
         "EXPO_NO_DOTENV": "1",
         "CI": "1",
     }
-    for name in ("DEEPSEEK_API_KEY", "ARK_API_KEY", "OOTD_IMPORT_PHONE"):
+    for name in (
+        "DEEPSEEK_API_KEY",
+        "ARK_API_KEY",
+        "OOTD_IMPORT_PHONE",
+        "OOTD_DATABASE_URL",
+        "OOTD_REDIS_URL",
+    ):
         env.pop(name, None)
     subprocess.run(
         [
@@ -75,6 +84,25 @@ def serve_web(api: FastAPI, directory: Path, origin: str):
     def index():
         return FileResponse(directory / "index.html", headers={"Cache-Control": "no-store"})
 
+    # Cache only the public shell, never API responses, user media or test artifacts.
+    files = sorted(
+        "/" + file.relative_to(directory).as_posix()
+        for folder in ("_expo", "assets")
+        for file in (directory / folder).rglob("*")
+        if file.is_file()
+    )
+    manifest = json.dumps(["/", *files])
+    build = hashlib.sha256(manifest.encode()).hexdigest()[:16]
+
+    @api.get("/offline.js", include_in_schema=False)
+    def offline():
+        source = Path(__file__).with_name("offline.js").read_text(encoding="utf8")
+        return Response(
+            f"const cacheName='ootd-shell-{build}', files={manifest};\n" + source,
+            media_type="application/javascript",
+            headers={"Cache-Control": "no-cache"},
+        )
+
     api.mount("/", StaticFiles(directory=directory))
     return api
 
@@ -99,6 +127,30 @@ def open_when_ready():
         threading.Event().wait(0.25)
 
 
+def ensure_local_storage():
+    if (
+        not (DATA / "postgres.enabled").exists()
+        or os.getenv("OOTD_DATABASE_URL")
+        or os.getenv("OOTD_DB")
+    ):
+        return
+    try:
+        with socket.create_connection(("127.0.0.1", 55439), timeout=1):
+            return
+    except OSError:
+        print("Waiting for local OOTD storage...", flush=True)
+    if (
+        os.name == "nt"
+        and subprocess.run(
+            ["docker", "info"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ).returncode
+    ):
+        subprocess.run(["docker", "desktop", "start"], check=True)
+    subprocess.run(
+        ["docker", "compose", "--env-file", "data/.env", "up", "-d", "--wait"], cwd=ROOT, check=True
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-browser", action="store_true")
@@ -109,6 +161,7 @@ def main():
         if not args.no_browser:
             webbrowser.open(ORIGIN)
         return
+    ensure_local_storage()
     # Opt in only for this launcher process. Respect an explicit server-side opt-out.
     os.environ.setdefault("OOTD_ENABLE_AI", "1")
     providers = Providers() if args.rules else Providers.environment()
@@ -132,11 +185,12 @@ def main():
     with socket.socket() as sock:
         sock.bind((HOST, PORT))
         export_web(ORIGIN, DIST)
-        db = Path(os.environ.get("OOTD_DB", ROOT / "data" / "ootd.sqlite3"))
+        db = database_target()
         app = serve_web(
             create_app(
                 db,
                 providers=providers,
+                redis_url=redis_target(),
                 mock_sms=os.environ.get("OOTD_ENV", "development") == "development",
                 import_phone=os.environ.get("OOTD_IMPORT_PHONE"),
             ),

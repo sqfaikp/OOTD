@@ -31,7 +31,7 @@ export function ProfileEditor({
   return (
     <Sheet title="我的画像" close={close}>
       <Text style={s.muted}>
-        各项选填。确认 AI 试穿时才会把已填信息经后端发送给
+        各项选填，保存后随账号同步。确认 AI 试穿时才会把已填信息经后端发送给
         Seedream，用于生成虚拟成年模特。未填写时沿用默认模特。
       </Text>
       {measurements.map(({ key, label, unit, min, max }) => (

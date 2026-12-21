@@ -378,7 +378,18 @@ function validateEdit(session: Session, items: Item[], owned: Item[]) {
   });
 }
 
+export function trimVersions(look: Look): Look {
+  if (!look.versions || look.versions.length <= 6) return look;
+  const removed = look.versions.length - 6;
+  return {
+    ...look,
+    versions: [look.versions[0], ...look.versions.slice(-5)],
+    active: Math.max(0, (look.active ?? 0) - removed),
+  };
+}
+
 function withLook(session: Session, look: Look): Session {
+  look = trimVersions(look);
   return { ...session, looks: session.looks.map((old, i) => (i === session.index ? look : old)) };
 }
 

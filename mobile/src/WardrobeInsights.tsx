@@ -91,7 +91,7 @@ export function Purchase({ session, close, add }: SheetActions & { session: Sess
       {options.length > 2 && (
         <Button title={all ? '收起' : '查看更多'} onPress={() => setAll(!all)} />
       )}
-      <Text style={s.muted}>按本机衣橱记录比较。选用后可查看清单，试穿需另行确认。</Text>
+      <Text style={s.muted}>按当前衣橱记录比较。选用后可查看清单，试穿需另行确认。</Text>
     </Sheet>
   );
 }
@@ -174,7 +174,7 @@ export function GapAnalysis({ close, add }: SheetActions) {
         </View>
       ))}
       <Button title="补录衣物" icon="plus" black onPress={add} />
-      <Text style={s.muted}>确认结果仅保存在本机，不会自动新增衣物。</Text>
+      <Text style={s.muted}>确认结果会随账号同步，不会自动新增衣物。</Text>
     </Sheet>
   );
 }

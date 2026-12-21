@@ -163,8 +163,10 @@ function Replacement({ current, query, choose, back }: PickerProps) {
               <>
                 <Text style={s.muted}>
                   {strict
-                    ? '请确认照片中的衣物是' + label + '。保存后会加入本机衣橱，再点选它进行替换。'
-                    : '照片只用于当前搭配，保留在本机，不自动入橱。'}
+                    ? '请确认照片中的衣物是' +
+                      label +
+                      '。保存后会加入衣橱并同步，再点选它进行替换。'
+                    : '照片随搭配记录同步，不自动入橱。'}
                 </Text>
                 {photo && <Photo item={photo} height={160} />}
                 <View style={s.row}>
@@ -264,7 +266,7 @@ export function Editor({ session, close, initialTarget }: Props) {
       const next = addPreview(session, draft, state.owned);
       rememberEdit(next);
       setChanges([]);
-      setPosition(versions.length);
+      setPosition(versionsOf(next.looks[next.index]).length - 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : '生成失败，草稿已保留，请重试。');
     } finally {

@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from redis import Redis, RedisError
 
 from .database import Database, digest
 from .styling import SAMPLES
@@ -108,7 +109,7 @@ def password_matches(encoded, supplied):
         return False
 
 
-def access_owner(db, development):
+def access_owner(db, development, allow_closing=False):
     def owner(auth: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]) -> str:
         if auth:
             with db.connection() as conn:
@@ -116,9 +117,14 @@ def access_owner(db, development):
                     """SELECT d.owner FROM access_tokens t JOIN devices d ON t.device=d.refresh
                     JOIN accounts a ON a.owner=d.owner
                     WHERE t.token=? AND t.expires>? AND d.expires>? AND a.development=?""",
-                    (digest(auth.credentials), now(), now(), development),
+                    (digest(auth.credentials), now(), now(), int(development)),
                 ).fetchone()
                 if row:
+                    closing = conn.execute(
+                        "SELECT expires FROM closures WHERE owner=?", (row["owner"],)
+                    ).fetchone()
+                    if closing and (not allow_closing or closing["expires"] <= now()):
+                        raise HTTPException(401, "账号正在注销。")
                     return row["owner"]
         raise HTTPException(401, "登录已失效，请重新登录。")
 
@@ -127,17 +133,26 @@ def access_owner(db, development):
 
 def throttle(conn, bucket, seconds, maximum):
     hits = conn.execute(
-        "SELECT COUNT(*) FROM auth_attempts WHERE bucket=? AND stamp>?",
+        "SELECT COUNT(*) AS hits FROM auth_attempts WHERE bucket=? AND stamp>?",
         (bucket, now() - seconds),
-    ).fetchone()[0]
+    ).fetchone()["hits"]
     if hits >= maximum:
         raise HTTPException(429, "操作频繁，请稍后再试。")
     conn.execute("INSERT INTO auth_attempts VALUES(?,?)", (bucket, now()))
 
 
-def accounts(db: Database, owner, development: bool, import_phone: str | None):
+class CloseAccount(Form):
+    password: str = Field(min_length=1, max_length=128)
+
+
+def accounts(db: Database, owner, development: bool, import_phone: str | None, redis_url=None):
+    development = int(development)
     api = APIRouter(prefix="/v1/auth")
     Owner = Annotated[str, Depends(owner)]
+    Pending = Annotated[str, Depends(access_owner(db, development, True))]
+    cache = (
+        Redis.from_url(redis_url, socket_timeout=1, socket_connect_timeout=1) if redis_url else None
+    )
 
     def public(row):
         phone = row["phone"]
@@ -157,6 +172,9 @@ def accounts(db: Database, owner, development: bool, import_phone: str | None):
         return f"ootd_device_{request.url.port or 'default'}"
 
     def issue(conn, user, request, response, existing=None):
+        closing = conn.execute("SELECT expires FROM closures WHERE owner=?", (user,)).fetchone()
+        if closing and closing["expires"] <= now():
+            raise HTTPException(401, "账号已到注销时间。")
         access = secrets.token_urlsafe(32)
         key = existing or secrets.token_urlsafe(32)
         conn.execute("DELETE FROM devices WHERE expires<=?", (now(),))
@@ -172,6 +190,8 @@ def accounts(db: Database, owner, development: bool, import_phone: str | None):
         )
         row = conn.execute("SELECT * FROM accounts WHERE owner=?", (user,)).fetchone()
         data = {"access": access, "account": public(row)}
+        if closing:
+            data["account"]["deleteAt"] = closing["expires"]
         if web(request):
             response.set_cookie(
                 cookie_name(request),
@@ -194,16 +214,23 @@ def accounts(db: Database, owner, development: bool, import_phone: str | None):
         if not development:
             raise HTTPException(503, "短信服务尚未配置。")
         phone = payload.phone
+        # A short Redis gate absorbs bursts. SQL counts remain authoritative across restarts.
+        if cache:
+            try:
+                if not cache.set("ootd:sms:" + digest(phone), 1, nx=True, ex=60):
+                    raise HTTPException(429, "请在 60 秒后再获取验证码。")
+            except RedisError:
+                pass
         code = f"{secrets.randbelow(1000000):06d}"
         with db.connection() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            db.lock(conn)
             conn.execute("DELETE FROM auth_attempts WHERE stamp<=?", (now() - 86400,))
             conn.execute("DELETE FROM challenges WHERE expires<=?", (now(),))
             throttle(conn, "sms:" + phone, 60, 1)
             throttle(conn, "day:" + phone, 86400, 10)
             throttle(conn, "sms-ip:" + request.client.host, 3600, 60)
             conn.execute(
-                "INSERT OR REPLACE INTO challenges VALUES(?,?,?,?,?)",
+                """INSERT INTO challenges VALUES(?,?,?,?,?) ON CONFLICT(phone) DO UPDATE SET purpose=excluded.purpose,secret=excluded.secret,attempts=excluded.attempts,expires=excluded.expires""",
                 (phone, payload.purpose, digest(code), 5, now() + 300),
             )
         return {"mockCode": code, "retryAfter": 60}
@@ -214,7 +241,7 @@ def accounts(db: Database, owner, development: bool, import_phone: str | None):
             raise HTTPException(503, "短信服务尚未配置。")
         phone = payload.phone
         with db.connection() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            db.lock(conn)
             challenge = conn.execute(
                 "SELECT * FROM challenges WHERE phone=? AND purpose=? AND expires>? AND attempts>0",
                 (phone, payload.purpose, now()),
@@ -246,7 +273,7 @@ def accounts(db: Database, owner, development: bool, import_phone: str | None):
         if not development:
             raise HTTPException(503, "短信服务尚未配置。")
         with db.connection() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            db.lock(conn)
             consumed = conn.execute(
                 "DELETE FROM challenges WHERE phone=? AND purpose=? AND secret=? AND expires>?",
                 (payload.phone, payload.action + "-verified", digest(payload.ticket), now()),
@@ -279,7 +306,7 @@ def accounts(db: Database, owner, development: bool, import_phone: str | None):
 
     def limit_password(request, key):
         with db.connection() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            db.lock(conn)
             conn.execute("DELETE FROM auth_attempts WHERE stamp<=?", (now() - 86400,))
             throttle(conn, "pw:" + key, 300, 10)
             throttle(conn, "pw-ip:" + request.client.host, 300, 60)
@@ -295,7 +322,7 @@ def accounts(db: Database, owner, development: bool, import_phone: str | None):
             valid = password_matches(row["password_hash"] if row else dummy, payload.password)
             if not valid or not row:
                 raise HTTPException(400, "手机号或密码错误。")
-            conn.execute("BEGIN IMMEDIATE")
+            db.lock(conn)
             if not conn.execute(
                 "SELECT 1 FROM accounts WHERE owner=? AND password_hash=?",
                 (row["owner"], row["password_hash"]),
@@ -308,7 +335,7 @@ def accounts(db: Database, owner, development: bool, import_phone: str | None):
     def refresh(payload: Device, request: Request, response: Response):
         key = device_key(payload, request)
         with db.connection() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            db.lock(conn)
             row = conn.execute(
                 """SELECT d.owner FROM devices d JOIN accounts a ON a.owner=d.owner
                 WHERE refresh=? AND expires>? AND a.development=?""",
@@ -344,6 +371,36 @@ def accounts(db: Database, owner, development: bool, import_phone: str | None):
             conn.execute("DELETE FROM challenges WHERE phone=?", (old["phone"],))
             return issue(conn, user, request, response)
 
+    @api.post("/close")
+    def request_closure(payload: CloseAccount, user: Owner, request: Request):
+        limit_password(request, user)
+        with db.connection() as conn:
+            db.lock(conn, user)
+            row = conn.execute(
+                "SELECT password_hash FROM accounts WHERE owner=?", (user,)
+            ).fetchone()
+            if not row or not password_matches(row["password_hash"], payload.password):
+                raise HTTPException(400, "密码错误。")
+            deadline = now() + 7 * 86400
+            conn.execute(
+                "INSERT INTO closures VALUES(?,?) ON CONFLICT(owner) DO NOTHING", (user, deadline)
+            )
+            return {
+                "deleteAt": conn.execute(
+                    "SELECT expires FROM closures WHERE owner=?", (user,)
+                ).fetchone()["expires"]
+            }
+
+    @api.post("/cancel-close")
+    def cancel_closure(user: Pending):
+        with db.connection() as conn:
+            db.lock(conn, user)
+            if not conn.execute(
+                "DELETE FROM closures WHERE owner=? AND expires>?", (user, now())
+            ).rowcount:
+                raise HTTPException(409, "没有可以撤销的申请。")
+            return public(conn.execute("SELECT * FROM accounts WHERE owner=?", (user,)).fetchone())
+
     @api.put("/account")
     def edit(payload: Personal, user: Owner):
         name = payload.nickname.strip()
@@ -361,7 +418,7 @@ def accounts(db: Database, owner, development: bool, import_phone: str | None):
         # Both a local operator designation and possession of the old token are required.
         source = digest(payload.legacy)
         with db.connection() as conn:
-            conn.execute("BEGIN IMMEDIATE")
+            db.lock(conn)
             row = conn.execute("SELECT * FROM accounts WHERE owner=?", (user,)).fetchone()
             if not development or row["phone"] != import_phone:
                 raise HTTPException(403, "此账号未获授权。")
@@ -377,8 +434,8 @@ def accounts(db: Database, owner, development: bool, import_phone: str | None):
             ):
                 raise HTTPException(409, "旧数据不可用或已导入其他账号。")
             conn.execute(
-                """INSERT OR IGNORE INTO garments(owner,id,name,category)
-                SELECT ?,id,name,category FROM garments WHERE owner=? ORDER BY seq""",
+                """INSERT INTO garments(owner,id,name,category)
+                SELECT ?,id,name,category FROM garments WHERE owner=? ORDER BY seq ON CONFLICT(owner,id) DO NOTHING""",
                 (user, source),
             )
             conn.execute("UPDATE accounts SET imported_from=? WHERE owner=?", (source, user))

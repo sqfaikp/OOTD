@@ -3,70 +3,28 @@ import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
 
-from .models import Garment, GarmentFields
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS guests (
-    digest TEXT PRIMARY KEY,
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
--- Keep the original ownership keys so existing libraries need no destructive migration.
-CREATE TABLE IF NOT EXISTS accounts (
-    owner TEXT PRIMARY KEY REFERENCES guests(digest),
-    phone TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
-    nickname TEXT NOT NULL,
-    avatar TEXT,
-    development INTEGER NOT NULL,
-    imported_from TEXT UNIQUE
-);
-CREATE TABLE IF NOT EXISTS devices (
-    refresh TEXT PRIMARY KEY,
-    owner TEXT NOT NULL REFERENCES accounts(owner) ON DELETE CASCADE,
-    expires INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS devices_owner ON devices(owner);
-CREATE TABLE IF NOT EXISTS access_tokens (
-    token TEXT PRIMARY KEY,
-    device TEXT NOT NULL REFERENCES devices(refresh) ON DELETE CASCADE,
-    expires INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS access_device ON access_tokens(device);
-CREATE TABLE IF NOT EXISTS challenges (
-    phone TEXT PRIMARY KEY,
-    purpose TEXT NOT NULL,
-    secret TEXT NOT NULL,
-    attempts INTEGER NOT NULL,
-    expires INTEGER NOT NULL
-);
-CREATE TABLE IF NOT EXISTS auth_attempts (
-    bucket TEXT NOT NULL,
-    stamp INTEGER NOT NULL
-);
-CREATE INDEX IF NOT EXISTS auth_times ON auth_attempts(bucket,stamp);
-CREATE TABLE IF NOT EXISTS garments (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    owner TEXT NOT NULL REFERENCES guests(digest) ON DELETE CASCADE,
-    id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    category TEXT NOT NULL CHECK(category IN ('top','outerwear','bottom','footwear')),
-    UNIQUE(owner,id)
-);
-CREATE TABLE IF NOT EXISTS model_calls (
-    owner TEXT NOT NULL REFERENCES guests(digest) ON DELETE CASCADE,
-    request_id TEXT NOT NULL,
-    provider TEXT NOT NULL,
-    day TEXT NOT NULL DEFAULT (date('now')),
-    PRIMARY KEY(owner, request_id)
-);
-CREATE TABLE IF NOT EXISTS unsent_calls (
-    owner TEXT NOT NULL REFERENCES guests(digest) ON DELETE CASCADE,
-    request_id TEXT NOT NULL,
-    provider TEXT NOT NULL,
-    day TEXT NOT NULL,
-    released_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-"""
+from .config import ROOT
+from .models import Garment, GarmentFields
+from .schema_v1 import LIBRARY, SCHEMA
+
+
+class PostgresConnection:
+    """Use the same parameterized statements on SQLite and SQLAlchemy/psycopg."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    def execute(self, sql, bind=()):
+        result = self.conn.exec_driver_sql(sql.replace("?", "%s"), tuple(bind))
+        return result.mappings() if result.returns_rows else result
+
+    def executemany(self, sql, rows):
+        if rows:
+            self.conn.exec_driver_sql(sql.replace("?", "%s"), rows)
 
 
 def digest(token: str) -> str:
@@ -74,11 +32,29 @@ def digest(token: str) -> str:
 
 
 class Database:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path | str):
+        self.engine = (
+            create_engine(path, pool_pre_ping=True, hide_parameters=True)
+            if isinstance(path, str)
+            else None
+        )
         self.path = path
+        self.media = (
+            (ROOT / "data" / "media") if self.engine else path.parent / (path.name + ".media")
+        )
+
+    def lock(self, conn, key="authentication"):
+        if self.engine:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", (key,))
+        else:
+            conn.execute("BEGIN IMMEDIATE")
 
     @contextmanager
     def connection(self):
+        if self.engine:
+            with self.engine.begin() as conn:
+                yield PostgresConnection(conn)
+            return
         with closing(sqlite3.connect(self.path, timeout=5)) as db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
@@ -86,9 +62,16 @@ class Database:
                 yield db
 
     def initialize(self):
+        if self.engine:
+            cfg = Config()
+            cfg.set_main_option("script_location", str(ROOT / "db_migrations"))
+            with self.engine.begin() as conn:
+                cfg.attributes["connection"] = conn
+                command.upgrade(cfg, "head")
+            return
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connection() as db:
-            db.executescript(SCHEMA)
+            db.executescript(SCHEMA + LIBRARY)
 
     def reserve(self, owner: str, request_id: str, provider: str) -> bool:
         """Allow every new request, atomically deduplicating concurrent submissions."""
