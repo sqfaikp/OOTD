@@ -1,5 +1,9 @@
 # OOTD 产品文档
 
+## 移动端项目交接
+
+从[开发指南](../AGENTS.md)开始。依次查看[项目进度](PROJECT_STATUS.md)、[决策记录](DECISIONS.md)、[系统架构](ARCHITECTURE.md)和[迁移与后续工作](ROADMAP.md)。下文的 5178 端口和离线 HTML 用于早期网页原型。当前移动端请看[启动说明](../mobile/README.md)。
+
 ## 体验 DeepSeek 和 Seedream 版
 
 双击项目根目录的 [启动 OOTD.cmd](../启动%20OOTD.cmd)，浏览器会打开 [本机体验版](http://127.0.0.1:5178/)。看见顶部的「DeepSeek」就可以开始。已启动时再次双击会打开现有服务。自行启动的服务可在对应终端按 Ctrl+C 停止。直接打开 [OOTD.html](../OOTD.html) 会进入离线版。两个入口的浏览器存储相互独立。
