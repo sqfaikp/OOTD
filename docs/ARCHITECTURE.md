@@ -30,7 +30,7 @@ FastAPI   accounts.py / main.py / library.py
 
 | 阶段 | 代码位置 | 数据流 |
 | --- | --- | --- |
-| 照片确认 | [photos.tsx](../mobile/src/photos.tsx)、[references.ts](../mobile/src/references.ts) | 用户手动选择或确认识图。模型参考图单独转码，避免发送设备路径 |
+| 照片确认 | [photos.tsx](../mobile/src/photos.tsx)、[references.ts](../mobile/src/references.ts) | [识别授权与分类纠正](../mobile/src/Recognition.tsx)由单张和批量入口共用。授权只存本机 AsyncStorage，按后端和账号隔离。新选照片自动识别，失败后用户确认才重试。模型参考图单独转码，避免发送设备路径 |
 | 需求和上下文 | [conversation.ts](../mobile/src/conversation.ts)、[service.ts](../mobile/src/service.ts) | 整理当前需求、主单品、模式、数量、近期对话和联网选择 |
 | 规则与 AI | [main.py](../backend/app/main.py)、[styling.py](../backend/app/styling.py)、[deepseek.py](../backend/app/deepseek.py) | 免费规则走 `/v1/outfits`，DeepSeek 走 `/v1/ai/outfits`。衣橱模式先解析账号库存编号。文字答复可以不含新清单 |
 | 排序与解释 | [aesthetics.py](../backend/app/aesthetics.py)、[web_search.py](../backend/app/web_search.py) | 后端核验方案，按单品集合去重，按场景及评分排序。联网来源和查询时间随对话保留 |

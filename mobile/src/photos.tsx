@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { View, Text, TextInput } from 'react-native';
 import { pickPhotos } from './pickImages';
+import { CategoryPicker, RecognitionConsent } from './Recognition';
 import { BatchEntry } from './BatchEntry';
 import { canAddMain, type Draft } from './intake';
 import * as Clipboard from 'expo-clipboard';
@@ -115,6 +116,8 @@ export function usePhoto(target: 'main' | 'closet') {
   const [issue, setIssue] = useState('');
   const [saving, setSaving] = useState(false);
   const enabled = useStudio((s) => s.capabilities.deepseek);
+  const automatic = useStudio((s) => s.autoIdentify);
+  const [correcting, setCorrecting] = useState(false);
   const [consenting, setConsenting] = useState(false);
   const [processing, setProcessing] = useState(false);
   const locked = useRef(false);
@@ -127,16 +130,20 @@ export function usePhoto(target: 'main' | 'closet') {
     setPending(undefined);
     setIssue('');
   }
-  async function recognize() {
-    if (!pending || locked.current) return;
+  async function recognize(item: Item) {
+    if (locked.current || !enabled) return;
+    const active = wardrobeGuard();
+    setConsenting(false);
     locked.current = true;
     setProcessing(true);
     setIssue('');
     try {
-      const photo = await referencePhoto(pending);
+      const photo = await referencePhoto(item);
+      if (!active()) return;
       if (!photo) throw Error();
       const result = await stylist.identify(photo);
-      setPending({ ...pending, ...result });
+      if (!active()) return;
+      setPending({ ...item, ...result, name: item.name.trim() || result.name });
       setCategoryChosen(true);
     } catch (e) {
       setIssue(e instanceof ApiError ? e.message : '无法处理照片，请手动填写。');
@@ -161,12 +168,18 @@ export function usePhoto(target: 'main' | 'closet') {
     }
   }
   async function pick(camera: boolean) {
+    if (locked.current) return;
+    const active = wardrobeGuard();
     setIssue('');
     try {
       const photo = await pickImage(camera, 'top');
+      if (!active()) return;
       if (photo) {
+        setCorrecting(false);
         setCategoryChosen(false);
         setPending(photo);
+        if (enabled && automatic) void recognize(photo);
+        else setConsenting(enabled);
       } else close();
     } catch (e) {
       setMenu(true);
@@ -202,61 +215,45 @@ export function usePhoto(target: 'main' | 'closet') {
   ) : pending ? (
     <Sheet title={target === 'main' ? '确认主单品' : '确认入橱'} close={close}>
       <Photo item={pending} height={210} />
-      {consenting ? (
-        <>
-          <Text style={s.notice}>
-            仅将上方这一张照片压缩后经后端发送给
-            DeepSeek，识别一次会按量计费。请先裁掉姓名、地址等信息。
-          </Text>
-          <View style={s.row}>
-            <Button title="返回" disabled={processing} onPress={() => setConsenting(false)} />
-            <Button
-              title={processing ? '识别中…' : '确认上传识别'}
-              black
-              disabled={processing}
-              onPress={recognize}
-            />
-          </View>
-        </>
+      {processing ? (
+        <Text accessibilityLiveRegion="polite" style={s.body}>
+          DeepSeek 正在识别衣物…
+        </Text>
+      ) : consenting && enabled ? (
+        <RecognitionConsent
+          count={1}
+          skip={() => setConsenting(false)}
+          start={() => recognize(pending)}
+        />
       ) : (
         <>
-          {enabled ? (
+          {enabled && !categoryChosen && (
             <Button
-              title="用 DeepSeek 识别"
+              title={automatic ? '重新识别' : '启用 DeepSeek 识别'}
               icon="star"
-              onPress={() => {
-                setIssue('');
-                setConsenting(true);
-              }}
+              onPress={() => setConsenting(true)}
             />
-          ) : (
-            <Text style={s.muted}>请手动选择照片中的单品类别，填写颜色和款式。</Text>
           )}
           {pending.details && <Text style={s.notice}>{pending.details}</Text>}
           {remote && target === 'closet' && (
             <Text style={s.muted}>确认入橱后，照片会压缩并随衣物资料同步到账号。</Text>
           )}
           {!categoryChosen && <Text style={s.notice}>请选择单品类别</Text>}
-          <View style={s.row}>
-            {(Object.keys(categories) as Category[]).map((category) => (
-              <Button
-                small
-                key={category}
-                title={categories[category]}
-                black={categoryChosen && pending.category === category}
-                onPress={() => {
-                  setCategoryChosen(true);
-                  setPending({
-                    ...pending,
-                    category,
-                    name:
-                      pending.name === '我的' + categories[pending.category] ? '' : pending.name,
-                    details: category === pending.category ? pending.details : undefined,
-                  });
-                }}
-              />
-            ))}
-          </View>
+          <CategoryPicker
+            value={categoryChosen ? pending.category : undefined}
+            expanded={correcting || !enabled}
+            disabled={saving}
+            change={(category) => {
+              setCategoryChosen(true);
+              setIssue('');
+              setPending({
+                ...pending,
+                category,
+                name: pending.name === '我的' + categories[pending.category] ? '' : pending.name,
+                details: category === pending.category ? pending.details : undefined,
+              });
+            }}
+          />
           <TextInput
             accessibilityLabel="单品名称"
             placeholder={
@@ -284,7 +281,11 @@ export function usePhoto(target: 'main' | 'closet') {
     </Sheet>
   ) : menu ? (
     <Sheet title={target === 'main' ? '选择主单品' : '添加衣物'} close={close}>
-      <Text style={s.muted}>确认上传前照片保留在本机，请先裁掉无关信息。</Text>
+      <Text style={s.muted}>
+        {enabled && automatic
+          ? '选图或拍照后自动发送给 DeepSeek 识别，按量计费。请避开个人信息。'
+          : '确认上传前照片保留在本机，请先裁掉无关信息。'}
+      </Text>
       {issue && <Text style={s.notice}>{issue}</Text>}
       {target === 'closet' && (
         <>
@@ -316,6 +317,7 @@ export function usePhoto(target: 'main' | 'closet') {
     </Sheet>
   ) : null;
   function edit(item: Item) {
+    setCorrecting(true);
     setIssue('');
     setCategoryChosen(true);
     setPending(item);

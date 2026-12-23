@@ -131,7 +131,8 @@ function Messages({ session, focus }: { session: Session; focus: (y: number) => 
 }
 
 export default function Home() {
-  const { main, owned, draft, busy, session, error, preference, capabilities } = useStudio();
+  const { main, owned, draft, busy, session, error, preference, capabilities, autoIdentify } =
+    useStudio();
   const [choice, setChoice] = useState<Query>();
   function start(query: Query, deepseek = false) {
     setChoice(undefined);
@@ -297,7 +298,11 @@ export default function Home() {
                     <Button icon="camera" title="拍照" onPress={() => photos.pick(true)} />
                     <Button icon="image" title="从相册选" onPress={() => photos.pick(false)} />
                   </View>
-                  <Text style={s.muted}>生成搭配后照片随记录同步，不会自动入橱</Text>
+                  <Text style={s.muted}>
+                    {autoIdentify && capabilities.deepseek
+                      ? '选图后自动发送给 DeepSeek 识别，按量计费'
+                      : '生成搭配后照片随记录同步，不会自动入橱'}
+                  </Text>
                 </View>
                 <View style={s.outline}>
                   <Row

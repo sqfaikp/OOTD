@@ -99,9 +99,11 @@ def run():
                     "render",
                     "plan",
                     "render",
+                    "identify",
                     "render",
                     "render",
                     "search",
+                    "identify",
                     "identify",
                     "identify",
                 ], calls

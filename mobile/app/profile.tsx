@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ScrollView, View, Text } from 'react-native';
-import { useStudio, save, refreshWardrobe } from '../src/store';
+import { setAutoIdentify, useStudio, save, refreshWardrobe } from '../src/store';
 import { RecycleBin } from '../src/LibraryPages';
 import { Badge, Icon, Page, Row, s, Sheet, Tap } from '../src/ui';
 import { Collection } from '../src/Collection';
@@ -10,7 +10,7 @@ import { useAuth } from '../src/auth';
 import { AccountPanel, Avatar } from '../src/Account';
 
 export default function Profile() {
-  const { favorites, history, preference, profile, cloudStatus, trash } = useStudio();
+  const { autoIdentify, favorites, history, preference, profile, cloudStatus, trash } = useStudio();
   const account = useAuth((state) => state.account);
   const [panel, setPanel] = useState<
     'history' | 'favorites' | 'privacy' | 'prefs' | 'profile' | 'account' | 'bin'
@@ -80,6 +80,17 @@ export default function Profile() {
             onPress={() => void refreshWardrobe()}
           />
           <View style={s.divider} />
+          {autoIdentify && (
+            <>
+              <Row
+                icon="image"
+                title="关闭衣物自动识别"
+                note="当前账号 · 本机已开启"
+                onPress={() => void setAutoIdentify(false)}
+              />
+              <View style={s.divider} />
+            </>
+          )}
           <Row icon="more" title="使用与隐私" onPress={() => setPanel('privacy')} />
         </View>
         <Text style={[s.muted, { textAlign: 'center' }]}>OOTD　/　0.1.0</Text>
@@ -115,8 +126,8 @@ export default function Profile() {
           </Text>
           <Text style={s.body}>
             账号同步昵称、头像和衣物资料及照片。确认 DeepSeek
-            对话时发送本轮需求、最近六轮问答、当前搭配和相关衣物资料。确认识图或试穿后，对应参考图会发送给
-            DeepSeek 或火山方舟，服务按量计费。
+            对话时发送本轮需求、最近六轮问答、当前搭配和相关衣物资料。开启自动识别后，新选的衣物照片会自动发送给
+            DeepSeek，可在「我的」关闭。确认试穿后，参考图会发送给 火山方舟，服务按量计费。
           </Text>
           <Text style={s.body}>
             W01–W04

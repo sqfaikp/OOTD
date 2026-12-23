@@ -128,11 +128,11 @@ try {
     const picked = page.waitForEvent('filechooser');
     await button('从相册选');
     await (await picked).setFiles('assets/knit.jpg');
-    await button('用 DeepSeek 识别');
-    await button('返回');
-    await button('用 DeepSeek 识别');
+    await button('手动填写');
+    await visible('请选择单品类别');
+    await button('启用 DeepSeek 识别');
     await shot('ai-consent');
-    await button('确认上传识别');
+    await button('开启自动识别');
     await visible('亨利领，双扣，竖向纹理。');
     assert.equal(await page.getByLabel('单品名称', { exact: true }).inputValue(), '灰色罗纹针织衫');
     await page.getByLabel('单品名称', { exact: true }).fill('修正后的灰色针织衫');
@@ -277,7 +277,6 @@ try {
       await changed
     ).setFiles({ name: 'new.png', mimeType: 'image/png', buffer: Buffer.from(red, 'base64') });
     await page.getByLabel('单品名称', { exact: true }).fill('红色测试上衣');
-    await button('上衣');
     await button('确认使用');
     await button('生成穿搭');
     await button('使用免费规则');
@@ -336,18 +335,17 @@ try {
     await button('添加衣物');
     await pickFiles('批量选图', ['assets/knit.jpg', 'assets/W01.jpg']);
     await visible('批量入橱 · 2 件');
-    await pickFiles('再拍一件', 'assets/W02.jpg');
-    await visible('批量入橱 · 3 件');
-    await page.getByTestId('draft-3').getByRole('button', { name: '下装' }).click();
-    await button('批量识别');
-    await visible('确认识别 2 张');
-    await button('返回核对');
-    await button('批量识别');
-    await button('确认识别 2 张');
     await visible('本次识别成功 2 / 2，请核对名称和类别。');
     await visible('清单或衣橱中有同类同名衣物，保留会新增一件。');
-    await page.getByLabel('第 2 件名称').fill('批量测试外套');
-    await page.getByTestId('draft-2').getByRole('button', { name: '外套' }).click();
+    const secondDraft = page.getByTestId('draft-2');
+    await secondDraft.getByRole('button', { name: '修改类别' }).click();
+    await secondDraft.getByRole('button', { name: '下装' }).click();
+    await page.getByLabel('第 2 件名称').fill('批量测试长裤');
+    await pickFiles('再拍一件', 'assets/W02.jpg');
+    await visible('批量入橱 · 3 件');
+    await visible('本次识别成功 1 / 1，请核对名称和类别。');
+    await secondDraft.getByText('下装', { exact: true }).waitFor();
+    assert.equal(await page.getByLabel('第 2 件名称').inputValue(), '批量测试长裤');
     await shot('batch-review');
     // Interrupt the second save. The first item must not be resubmitted.
     const ids = [];
@@ -368,8 +366,31 @@ try {
     await visible('已同步');
     await page.reload();
     await tab('衣橱');
-    await visible('批量测试外套');
+    await visible('批量测试长裤');
     await visible('7 件');
+    let attempts = 0;
+    await page.route('**/v1/garments/identify', (route) => {
+      attempts++;
+      return route.abort();
+    });
+    await button('添加衣物');
+    await pickFiles('从相册选', 'assets/W02.jpg');
+    await visible('请求中断，服务可能已计费。请核对用量后再决定是否重试。');
+    await button('重新识别');
+    await button('返回核对');
+    await page.getByRole('dialog').getByRole('button', { name: '上衣', exact: true }).click();
+    await button('取消');
+    await tab('我的');
+    await button('关闭衣物自动识别');
+    await page.reload();
+    await tab('衣橱');
+    await button('添加衣物');
+    await pickFiles('批量选图', ['assets/W01.jpg']);
+    await button('手动填写');
+    await visible('第 1 件 · 待分类');
+    await button('关闭');
+    await button('放弃清单');
+    assert.equal(attempts, 1);
     assert.deepEqual(errors, []);
     console.log(
       'PASS: simulated vision, AI plans, wardrobe recreation, persisted chat and rendered favorites, profile editing, consent, version isolation and new upload pixel round-trip',

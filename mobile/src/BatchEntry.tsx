@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 import { categories, type Category } from './domain';
 import { confirmedItem, duplicateNote, runQueue, type Draft } from './intake';
+import { CategoryPicker, RecognitionConsent } from './Recognition';
 import { pickPhotos } from './pickImages';
 import { referencePhoto } from './references';
 import { ApiError, NetworkError, stylist } from './service';
@@ -12,11 +13,12 @@ type Phase = 'review' | 'consent' | 'discard' | 'picking' | 'identify' | 'save';
 
 export function BatchEntry({ initial, close }: { initial: Draft[]; close: () => void }) {
   const [rows, setRows] = useState(initial);
-  const [phase, setPhase] = useState<Phase>('review');
+  const enabled = useStudio((state) => state.capabilities.deepseek);
+  const automatic = useStudio((state) => state.autoIdentify);
+  const [phase, setPhase] = useState<Phase>(enabled && !automatic ? 'consent' : 'review');
   const [notice, setNotice] = useState('');
   const [status, setStatus] = useState('');
   const owned = useStudio((state) => state.owned);
-  const enabled = useStudio((state) => state.capabilities.deepseek);
   const syncing = useStudio((state) => state.syncing);
   const [sameAccount] = useState(wardrobeGuard);
   const locked = useRef(false);
@@ -31,6 +33,13 @@ export function BatchEntry({ initial, close }: { initial: Draft[]; close: () => 
   const active = () => mounted.current && sameAccount();
   const unknown = rows.filter((row) => !row.category);
   const editable = phase === 'review';
+  // Only new selections enter the automatic queue. Retries always require a user action.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    if (enabled && automatic) void process('identify', initial);
+  }, []);
 
   function patch(id: string, fields: Partial<Draft>) {
     setRows((list) => list.map((row) => (row.id === id ? { ...row, ...fields } : row)));
@@ -48,21 +57,23 @@ export function BatchEntry({ initial, close }: { initial: Draft[]; close: () => 
     locked.current = true;
     setPhase('picking');
     setNotice('');
+    let extra: Draft[] = [];
     try {
-      const extra = await pickPhotos(camera, !camera);
-      if (mounted.current && sameAccount()) setRows((list) => [...list, ...extra]);
+      extra = await pickPhotos(camera, !camera);
+      if (active()) setRows((list) => [...list, ...extra]);
     } catch (e) {
       setNotice(e instanceof Error ? e.message : '无法读取照片，请重新选择。');
     } finally {
       locked.current = false;
       setPhase('review');
     }
+    if (active() && enabled && automatic && extra.length) await process('identify', extra);
   }
 
-  async function process(mode: 'identify' | 'save') {
+  async function process(mode: 'identify' | 'save', selected?: Draft[]) {
     if (locked.current || !sameAccount()) return;
     const identifying = mode === 'identify';
-    const queue = identifying ? unknown : rows;
+    const queue = identifying ? (selected ?? unknown) : rows;
     if (!queue.length || (!identifying && unknown.length)) return;
     locked.current = true;
     stopped.current = false;
@@ -133,20 +144,11 @@ export function BatchEntry({ initial, close }: { initial: Draft[]; close: () => 
           </View>
         </>
       ) : phase === 'consent' ? (
-        <>
-          <Text style={s.body}>
-            将 {unknown.length} 张未分类照片压缩后逐张发送给
-            DeepSeek，按量计费。请先移除含个人信息的照片。识别后仍需确认入橱。
-          </Text>
-          <View style={s.row}>
-            <Button title="返回核对" onPress={() => setPhase('review')} />
-            <Button
-              black
-              title={'确认识别 ' + unknown.length + ' 张'}
-              onPress={() => process('identify')}
-            />
-          </View>
-        </>
+        <RecognitionConsent
+          count={unknown.length}
+          skip={() => setPhase('review')}
+          start={() => process('identify')}
+        />
       ) : !editable ? (
         <View style={s.row}>
           <Text accessibilityLiveRegion="polite" style={[s.label, s.flex]}>
@@ -171,7 +173,11 @@ export function BatchEntry({ initial, close }: { initial: Draft[]; close: () => 
           </Text>
           <View style={s.row}>
             {enabled && !!unknown.length && (
-              <Button icon="star" title="批量识别" onPress={() => setPhase('consent')} />
+              <Button
+                icon="star"
+                title={automatic ? '识别剩余' : '批量识别'}
+                onPress={() => setPhase('consent')}
+              />
             )}
             <Button
               black
@@ -215,7 +221,12 @@ export function BatchEntry({ initial, close }: { initial: Draft[]; close: () => 
               <View style={s.flex}>
                 <View style={s.row}>
                   <Text style={[s.label, s.flex]}>
-                    {number} · {row.category ? categories[row.category] : '待分类'}
+                    {number}
+                    {!row.category
+                      ? ' · 待分类'
+                      : !editable
+                        ? ' · ' + categories[row.category]
+                        : ''}
                   </Text>
                   <Action
                     icon="close"
@@ -237,24 +248,19 @@ export function BatchEntry({ initial, close }: { initial: Draft[]; close: () => 
                 />
               </View>
             </View>
-            <View style={s.row}>
-              {(Object.keys(categories) as Category[]).map((category) => (
-                <Button
-                  key={category}
-                  small
-                  disabled={!editable}
-                  black={row.category === category}
-                  title={categories[category]}
-                  onPress={() =>
-                    patch(row.id, {
-                      category,
-                      details: row.category === category ? row.details : undefined,
-                      error: undefined,
-                    })
-                  }
-                />
-              ))}
-            </View>
+            {editable && (
+              <CategoryPicker
+                value={row.category}
+                expanded={!enabled}
+                change={(category) =>
+                  patch(row.id, {
+                    category,
+                    details: row.category === category ? row.details : undefined,
+                    error: undefined,
+                  })
+                }
+              />
+            )}
             {duplicate && <Text style={s.notice}>{duplicate}，保留会新增一件。</Text>}
             {row.error && <Text style={s.notice}>{row.error}</Text>}
           </View>

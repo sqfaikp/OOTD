@@ -20,6 +20,7 @@ import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
 type State = Library & {
+  autoIdentify: boolean;
   ready: boolean;
   trash: TrashItem[];
   offline: boolean;
@@ -43,6 +44,7 @@ export const useStudio = create<State>(() => ({
   capabilities: { deepseek: false, seedream: false },
   preference: '',
   gapAnswers: {},
+  autoIdentify: false,
   ready: false,
   warning: '',
   storageWarning: '',
@@ -222,11 +224,28 @@ export async function unloadWardrobe() {
   update(useStudio.getInitialState(), true);
 }
 
+// Local consent is scoped to this account and backend, never part of the synced library.
+export async function setAutoIdentify(enabled: boolean) {
+  if (!accountId) return;
+  const key = pointer + '.autoIdentify.v1';
+  const version = epoch;
+  update({ autoIdentify: enabled });
+  try {
+    await AsyncStorage.setItem(key, enabled ? 'on' : 'off');
+  } catch {
+    if (version === epoch)
+      update({ autoIdentify: false, warning: '无法保存识别设置，下次打开应用时请核对。' });
+  }
+}
+
 export async function loadWardrobe(id: string, offline = false) {
   await unloadWardrobe();
   accountId = id;
   const version = epoch;
   pointer = legacyKey + '.account.' + id + '.library.v2';
+  const permission = await AsyncStorage.getItem(pointer + '.autoIdentify.v1').catch(() => null);
+  if (version !== epoch) return;
+  update({ autoIdentify: permission === 'on' });
   try {
     const savedBase = await AsyncStorage.getItem(pointer + '.base');
     if (version !== epoch) return;
