@@ -240,6 +240,7 @@ def create_app(
                 "unknown_stock": "推荐引用了衣橱外的单品。",
                 "duplicate_id": "推荐包含重复单品。",
                 "duplicate_piece": "推荐包含重复品类。",
+                "category": "推荐未遵守指定的单品品类。",
                 "excluded": "推荐包含已排除的单品。",
                 "intent": "模型未按本次对话要求回答。",
             }

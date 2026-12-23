@@ -305,3 +305,14 @@ test('FastAPI 只发送结构化资料并校验衣橱编号，不发送照片或
   assert.doesNotMatch(payload, /photo.jpg|file:|uri/);
   assert.equal(JSON.parse(payload).owned.length, 4);
 });
+
+test('排除外套时不把它推断为主单品，保留明确选择和原始请求', () => {
+  const text = '白T，禁止外套和鞋子';
+  const query = queryFor(text, samples);
+  assert.equal(query.main?.id, 'text-tee');
+  assert.equal(query.text, text);
+  assert.equal(queryFor('不要外套但想穿白T', samples).main?.id, 'text-tee');
+  assert.equal(queryFor('不要外套，帮我搭一套', samples).main, undefined);
+  assert.equal(queryFor('不要外套，只配一条裤子', samples, knit).main, knit);
+  assert.equal(queryFor('不要迷彩，想穿黑色短夹克', samples).main?.id, 'text-outer');
+});

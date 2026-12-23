@@ -170,6 +170,12 @@ export function simulate(q: Query): Look[] {
   });
 }
 export function mainFromText(text: string): Item | undefined {
+  // Remove exclusions before inferring an anchor, without changing the user's prompt.
+  const exclusion = /(?:不要|不想要|不需要|不用|禁止|不穿|不加|不带|去掉|排除|别加)/;
+  text = text
+    .split(/[，,。；;！？!?]|(?=但|只想|想穿|帮我|保留|改成|换成|搭配一)/)
+    .map((clause) => clause.split(exclusion, 1)[0])
+    .join('，');
   if (/夹克|外套/.test(text))
     return {
       id: 'text-outer',

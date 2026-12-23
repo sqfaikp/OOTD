@@ -465,7 +465,7 @@ export async function recommend(query: Query, deepseek = false) {
     if (!looks.length)
       throw Error(
         query.mode === 'closet'
-          ? '衣橱中未找到符合条件的组合。请补录上衣或下装，或选择生成穿搭。'
+          ? '衣橱中未找到符合条件的组合。请补录所需衣物、调整品类限制，或选择生成穿搭。'
           : '没有合适的方案，请换个描述。',
       );
     record(

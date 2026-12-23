@@ -11,6 +11,7 @@ from datetime import datetime
 from pydantic import Field, ValidationError
 
 from .aesthetics import planner_guide
+from .category_limits import ALL, category_limits
 from .models import (
     Category,
     Garment,
@@ -49,14 +50,28 @@ class Plan(Model):
 
 
 def output_guide(q: Request) -> str:
-    if q.mode == "closet":
-        return (
-            '只返回 {"looks":[{"title":"风格","reason":"具体理由","ids":["库存编号"]}]}。'
-            "ids 仅填写 stock 中实际存在的编号，缺鞋时不要补鞋。库存不足时少给。"
-        )
-    slots = {"top": "上衣", "bottom": "下装", "footwear": "鞋履"}
+    limits = category_limits(q)
+    slots = {"top": "上衣", "bottom": "下装", "footwear": "鞋履", "outerwear": "外套"}
     if q.main:
         slots.pop(q.main.category, None)
+    slots = {k: v for k, v in slots.items() if k in limits.allowed}
+    instruction = ""
+    if limits.exact:
+        instruction = (
+            "除固定主单品外，必须且只能选择以下每个品类各一件：" + "、".join(slots.values()) + "。"
+        )
+    elif limits.allowed != ALL:
+        instruction = "除固定主单品外，仅可从以下品类选择：" + "、".join(slots.values()) + "。"
+    if instruction:
+        instruction += "标题和理由只描述清单内的单品，不提及未选的鞋、外套等。"
+    if q.mode == "closet":
+        return (
+            instruction
+            + '只返回 {"looks":[{"title":"风格","reason":"具体理由","ids":["库存编号"]}]}。'
+            "ids 仅填写 stock 中实际存在的编号，缺鞋时不要补鞋。库存不足时少给。"
+        )
+    if not limits.exact and "top" in limits.allowed:
+        slots.pop("outerwear", None)
     example = {
         "title": "风格",
         "reason": "具体理由",
@@ -66,7 +81,7 @@ def output_guide(q: Request) -> str:
         "只返回以下结构的 JSON："
         + json.dumps({"looks": [example]}, ensure_ascii=False)
         + "。items 直接按品类填写具体中文单品名称，每个值为一个字符串，不写编号。"
-        "补齐上衣、下装和鞋履，合适时可加 outerwear 外套。"
+        + (instruction or "补齐上衣、下装和鞋履，合适时可加 outerwear 外套。")
     )
 
 
@@ -96,6 +111,8 @@ def resolve_pick(raw: object, q: Request, catalog: dict[str, Garment]) -> Look:
         raise InvalidPlan("duplicate_piece")
     if "bottom" not in categories or not categories.intersection({"outerwear", "top"}):
         raise InvalidPlan("incomplete")
+    if not category_limits(q).accepts(categories):
+        raise InvalidPlan("category")
     if q.noCamo and any("迷彩" in item.name for item in items):
         raise InvalidPlan("excluded")
     return Look(title=pick.title, reason=pick.reason, items=items)

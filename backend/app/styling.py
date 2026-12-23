@@ -5,6 +5,7 @@ from heapq import nlargest
 from typing import Protocol
 
 from .aesthetics import assess, rank
+from .category_limits import ALL, category_limits
 from .models import Garment, Item, Look, Request, Result
 
 SAMPLES = [
@@ -52,7 +53,9 @@ def as_item(garment: Garment) -> Item:
 
 
 def inspiration(q: Request) -> list[Look]:
-    main = q.main or KNIT
+    limits = category_limits(q)
+    jacket = Garment(id="basic-jacket", category="outerwear", name="灰褐色短夹克")
+    main = q.main or (KNIT if "top" in limits.allowed else jacket)
     order = [0, 1, 2]
     if re.search("运动|跑步", q.text):
         order = [3, 1, 0]
@@ -78,6 +81,13 @@ def inspiration(q: Request) -> list[Look]:
             )
         if main.category != "footwear":
             parts.append(Item(id=f"s{i}", name=shoes, category="footwear"))
+        if (
+            main.category != "outerwear"
+            and "outerwear" in limits.allowed
+            and (limits.exact or "top" not in limits.allowed)
+        ):
+            parts.append(as_item(jacket))
+        parts = [x for x in parts if x.category in limits.allowed]
         reason = (
             "围绕"
             + main.name
@@ -107,7 +117,12 @@ def closet(q: Request, stock: list[Garment]) -> list[Look]:
     # A bounded beam avoids the full wardrobe cross product. Score every item in
     # each category before truncation, so a late addition can still win.
     layers: list[Garment | None] = [None]
-    if not tops or (main and main.category == "outerwear"):
+    limits = category_limits(q)
+    if (
+        not tops
+        or (main and main.category == "outerwear")
+        or (limits.exact and "outerwear" in limits.allowed)
+    ):
         layers = list(outerwear)
     elif not main or main.category in ("bottom", "footwear"):
         layers = [*outerwear, None] if "看展" in q.text else [None, *outerwear]
@@ -171,6 +186,14 @@ def recommend(q: Request, stock: list[Garment], planner: Planner = rules) -> Res
     stock = [x for x in stock if x != main and not (no_camo and "迷彩" in x.name)]
     count = q.count or requested_count(q.text)
     clean = q.model_copy(update={"main": main, "owned": None, "noCamo": no_camo, "count": count})
+    limits = category_limits(clean)
+    stock = [x for x in stock if x.category in limits.allowed]
+    if limits.exact or limits.allowed != ALL:
+        available = {x.category for x in stock} if q.mode == "closet" else set(ALL)
+        if main:
+            available.add(main.category)
+        if not limits.feasible(available):
+            return Result(provider="rules", looks=[])
     result = planner(clean, stock)
     allowed = {x.id: x for x in stock}
     if main:
@@ -184,10 +207,13 @@ def recommend(q: Request, stock: list[Garment], planner: Planner = rules) -> Res
         if q.mode == "closet" and not ids.issubset(allowed):
             raise InvalidPlan
         look.items = [as_item(allowed[x.id]) if x.id in allowed else x for x in look.items]
-        if len({x.category for x in look.items}) != len(look.items):
+        categories = {x.category for x in look.items}
+        if len(categories) != len(look.items):
             raise InvalidPlan
         if no_camo and any("迷彩" in x.name for x in look.items):
             raise InvalidPlan
+        if not limits.accepts(categories):
+            continue
         if ids not in seen:
             seen.add(ids)
             unique.append(look)

@@ -233,8 +233,11 @@ try {
     await button('我的画像');
     await button('清除画像');
     await button('确认清除');
+    // ProfileEditor closes after the local write, later than the background label changes.
+    await page.getByLabel('年龄', { exact: true }).waitFor({ state: 'detached' });
     await visible('设置身高、体重、体型和年龄');
     await page.reload();
+    await visible('已同步');
     await visible('设置身高、体重、体型和年龄');
     await tab('AI 搭配');
     await button('按默认模特试穿');
@@ -359,7 +362,7 @@ try {
     await button('关闭');
     await button('下一套');
     await visible('浅灰米色水墨迷彩工装裤');
-    await send('不要迷彩');
+    await send('只给一套，不要迷彩，只搭配一条裤子');
     await visible('深蓝水洗直筒牛仔裤');
     await send('这件值得买吗');
     await visible('先试这一组');
@@ -695,6 +698,12 @@ try {
     await button('我的收藏');
     await clearAndReload('清空收藏', '0 套 · 收藏图长期保留');
     await visible('0 条 · 最多 50 条');
+    await tab('AI 搭配');
+    await button('新对话');
+    await send('白T，不要外套，只配一条裤子，只给一套');
+    await visible('橄榄绿工装裤');
+    await visible('白色 T 恤');
+    assert.equal(await page.getByText('深棕短靴', { exact: true }).count(), 0);
     for (const operation of [
       'POST auth',
       'GET library',
