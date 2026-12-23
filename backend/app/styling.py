@@ -4,7 +4,7 @@ import re
 from heapq import nlargest
 from typing import Protocol
 
-from .aesthetics import assess, rank
+from .aesthetics import assess, rank, requested_scene, scene_priority, vary_clothes
 from .category_limits import ALL, category_limits
 from .models import Garment, Item, Look, Request, Result
 
@@ -57,11 +57,12 @@ def inspiration(q: Request) -> list[Look]:
     jacket = Garment(id="basic-jacket", category="outerwear", name="灰褐色短夹克")
     main = q.main or (KNIT if "top" in limits.allowed else jacket)
     order = [0, 1, 2]
-    if re.search("运动|跑步", q.text):
+    scene = requested_scene(q.text)
+    if scene == "sport":
         order = [3, 1, 0]
-    elif re.search("通勤|上班", q.text):
+    elif scene == "smart":
         order = [2, 1, 0]
-    elif re.search("看展|休闲|约会", q.text):
+    elif scene in {"casual", "outing"}:
         order = [1, 0, 2]
     if q.count and q.count > 3:
         order.extend(i for i in range(len(STYLES)) if i not in order)
@@ -126,20 +127,25 @@ def closet(q: Request, stock: list[Garment]) -> list[Look]:
         layers = list(outerwear)
     elif not main or main.category in ("bottom", "footwear"):
         layers = [*outerwear, None] if "看展" in q.text else [None, *outerwear]
-    groups = [layers, tops or [None], bottoms, shoes or [None]]
+    groups = [layers, tops or [None], bottoms, shoes]
+    scene = requested_scene(q.text)
+    main_id = main.id if main else None
     partial: list[list[Garment]] = [[main]] if main else [[]]
     for group in groups:
-        if main and group == [main]:
+        if not group or (main and group == [main]):
             continue
-        candidates = [row + [item] if item else row for row in partial for item in group]
+        if group is shoes and vary_clothes(q.text):
+            # Give each outfit a first shoe before the beam fills with tied shoe variants.
+            candidates = [row + [shoe] for shoe in shoes for row in partial]
+        else:
+            candidates = [row + [item] if item else row for row in partial for item in group]
         if len(candidates) > 48:
             partial = nlargest(
                 48,
                 candidates,
                 key=lambda row: (
-                    assess(
-                        row, q.text, main_id=main.id if main else None, details=q.mainDetails
-                    ).score
+                    scene_priority(row, scene, main_id),
+                    assess(row, q.text, main_id=main_id, details=q.mainDetails).score,
                 ),
             )
         else:

@@ -232,27 +232,74 @@ def evaluate(look: Look, query: Request) -> Assessment:
     )
 
 
-def order_key(look: Look, query: Request, result: Assessment) -> tuple[bool, int]:
-    # Respect explicit scene requests before applying softer aesthetic preferences.
-    requested = first_match(
-        query.text,
-        {
-            "smart": "通勤|商务|上班|面试",
-            "work": "工装风|户外|登山",
-            "sport": "运动|跑步",
-            "casual": "日系|休闲",
-        },
+SCENES = {
+    "smart": "通勤|商务|上班|面试",
+    "work": "工装风|户外|登山",
+    "sport": "运动|跑步|健身",
+    "casual": "日系|休闲",
+}
+
+
+NEGATED_SCENE = re.compile(
+    r"(?:不要|不想|不穿|不走|不用|避开|排除|禁止|别)(?:再|太|偏|穿|走|去|要|推荐|搭配)*"
+    r"(?:" + "|".join(SCENES.values()) + r"|看展|约会)"
+)
+
+
+def requested_scene(text: str) -> str:
+    # The rules client can include a previous request before the latest instruction.
+    for turn in reversed(text.split("本轮优先：")):
+        positive = NEGATED_SCENE.sub("", turn)
+        style = first_match(positive, SCENES)
+        if style:
+            return style
+        if re.search("看展|约会", positive):
+            return "outing"
+        if positive != turn:
+            break  # Do not reintroduce a style just rejected in the latest turn.
+    return ""
+
+
+def scene_priority(
+    items: Sequence[Garment], scene: str, main_id: str | None, title: str = ""
+) -> int:
+    if not scene:
+        return 0
+    if scene == "outing":
+        return int(any(word in title for word in ("日系", "看展", "约会")))
+    # An anchor appears in every option. Only the pieces we can change distinguish them.
+    styles = {features(item.name).style for item in items if item.id != main_id}
+    if scene in styles:
+        return 2
+    if not any(styles) and first_match(title, STYLES) == scene:
+        return 1
+    return 0
+
+
+def vary_clothes(text: str) -> bool:
+    return not re.search(
+        r"只(?:换|改|替换)(?:一?双)?鞋|不同的?鞋|换双鞋", text.split("本轮优先：")[-1]
     )
-    scene = bool(requested and first_match(look.title, STYLES) == requested)
-    if not requested and re.search("看展|约会", query.text):
-        scene = any(scene in look.title for scene in ("日系", "看展", "约会"))
-    return scene, result.score
 
 
 def rank(looks: Sequence[Look], query: Request, *, preserve_order: bool = False) -> list[Look]:
     evaluated = [(look, evaluate(look, query)) for look in looks]
     if not preserve_order:
-        evaluated.sort(key=lambda pair: order_key(pair[0], query, pair[1]), reverse=True)
+        scene = requested_scene(query.text)
+        main_id = query.main.id if query.main else None
+        diversify = vary_clothes(query.text)
+        repeats: dict[tuple[int, int, frozenset[str]], int] = {}
+        ranked = []
+        for look, result in evaluated:
+            priority = scene_priority(look.items, scene, main_id, look.title)
+            # Interleave shoe variants only inside a tie. Never trade away a better outfit.
+            clothes = frozenset(x.id for x in look.items if x.category != "footwear")
+            group = (priority, result.score, clothes)
+            repeat = repeats.get(group, 0) if diversify else 0
+            repeats[group] = repeat + 1
+            ranked.append(((priority, result.score, -repeat), look, result))
+        ranked.sort(key=lambda row: row[0], reverse=True)
+        evaluated = [(look, result) for _, look, result in ranked]
     for look, result in evaluated:
         look.advice = StylingAdvice(highlights=result.highlights[:3], tip=result.tip)
     return [look for look, _ in evaluated]
