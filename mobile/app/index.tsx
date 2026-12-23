@@ -43,7 +43,7 @@ import {
   Row,
   Sheet,
 } from '../src/ui';
-import { usePhoto } from '../src/photos';
+import { AddMainToCloset, usePhoto } from '../src/photos';
 import { Results } from '../src/Results';
 import { Collection } from '../src/Collection';
 
@@ -268,6 +268,7 @@ export default function Home() {
                 ) : (
                   <Text style={s.label}>{main.name}</Text>
                 )}
+                <AddMainToCloset key={main.id} item={main} />
                 {main.uri && (
                   <Text style={s.muted}>
                     {capabilities.seedream

@@ -1,30 +1,19 @@
 import { useRef, useState } from 'react';
-import { View, Platform, Text, TextInput } from 'react-native';
-import * as Picker from 'expo-image-picker';
+import { View, Text, TextInput } from 'react-native';
+import { pickPhotos } from './pickImages';
+import { BatchEntry } from './BatchEntry';
+import { canAddMain, type Draft } from './intake';
 import * as Clipboard from 'expo-clipboard';
 import { categories, type Item, type Category } from './domain';
-import { changeGarment, selectMain, useStudio } from './store';
+import { changeGarment, selectMain, useStudio, wardrobeGuard } from './store';
 import { ApiError, remote, stylist } from './service';
 import { referencePhoto } from './references';
 import { Button, Photo, Row, Sheet, s } from './ui';
 import { localId } from './archive';
 
 export async function pickImage(camera: boolean, category: Category): Promise<Item | undefined> {
-  if (camera && Platform.OS !== 'web' && !(await Picker.requestCameraPermissionsAsync()).granted)
-    throw Error('未获得相机权限。请在系统设置中允许拍照，或从相册选。');
-  const launch = camera ? Picker.launchCameraAsync : Picker.launchImageLibraryAsync;
-  const result = await launch({
-    mediaTypes: ['images'],
-    quality: 0.85,
-    allowsEditing: true,
-    base64: Platform.OS === 'web',
-  });
-  if (result.canceled) return;
-  const asset = result.assets[0];
-  const uri = asset.base64
-    ? 'data:' + (asset.mimeType || 'image/jpeg') + ';base64,' + asset.base64
-    : asset.uri;
-  return { id: 'photo-' + Date.now(), name: '', category, uri };
+  const [photo] = await pickPhotos(camera);
+  return photo && { ...photo, category };
 }
 export async function saveToCloset(item: Item) {
   await changeGarment('create', item);
@@ -119,6 +108,7 @@ export function ManualEntry({
 
 export function usePhoto(target: 'main' | 'closet') {
   const [menu, setMenu] = useState(false);
+  const [batch, setBatch] = useState<Draft[]>();
   const [manual, setManual] = useState(false);
   const [pending, setPending] = useState<Item>();
   const [categoryChosen, setCategoryChosen] = useState(false);
@@ -133,6 +123,7 @@ export function usePhoto(target: 'main' | 'closet') {
     setConsenting(false);
     setMenu(false);
     setManual(false);
+    setBatch(undefined);
     setPending(undefined);
     setIssue('');
   }
@@ -153,6 +144,20 @@ export function usePhoto(target: 'main' | 'closet') {
       locked.current = false;
       setProcessing(false);
       setConsenting(false);
+    }
+  }
+  async function startBatch(camera: boolean) {
+    if (locked.current) return;
+    locked.current = true;
+    setIssue('');
+    try {
+      const active = wardrobeGuard();
+      const rows = await pickPhotos(camera, !camera);
+      if (active() && rows.length) setBatch(rows);
+    } catch (e) {
+      setIssue(e instanceof Error ? e.message : '无法打开照片。');
+    } finally {
+      locked.current = false;
     }
   }
   async function pick(camera: boolean) {
@@ -190,7 +195,9 @@ export function usePhoto(target: 'main' | 'closet') {
       setSaving(false);
     }
   }
-  const sheet = manual ? (
+  const sheet = batch ? (
+    <BatchEntry initial={batch} close={close} />
+  ) : manual ? (
     <ManualEntry close={close} onSaved={close} />
   ) : pending ? (
     <Sheet title={target === 'main' ? '确认主单品' : '确认入橱'} close={close}>
@@ -279,6 +286,23 @@ export function usePhoto(target: 'main' | 'closet') {
     <Sheet title={target === 'main' ? '选择主单品' : '添加衣物'} close={close}>
       <Text style={s.muted}>确认上传前照片保留在本机，请先裁掉无关信息。</Text>
       {issue && <Text style={s.notice}>{issue}</Text>}
+      {target === 'closet' && (
+        <>
+          <Row
+            icon="image"
+            title="批量选图"
+            note="从相册多选，每张一件"
+            onPress={() => startBatch(false)}
+          />
+          <Row
+            icon="camera"
+            title="连续拍照"
+            note="逐件拍摄，最后一起入橱"
+            onPress={() => startBatch(true)}
+          />
+          <View style={s.divider} />
+        </>
+      )}
       <Row icon="camera" title="拍照" onPress={() => pick(true)} />
       <Row icon="image" title="从相册选" onPress={() => pick(false)} />
       {target === 'closet' && (
@@ -411,5 +435,60 @@ export function Detail({
         />
       )}
     </Sheet>
+  );
+}
+
+export function AddMainToCloset({ item }: { item: Item }) {
+  const owned = useStudio((state) => state.owned);
+  const syncing = useStudio((state) => state.syncing);
+  const [open, setOpen] = useState(false);
+  const [issue, setIssue] = useState('');
+  const [saving, setSaving] = useState(false);
+  const locked = useRef(false);
+  if (!canAddMain(item, owned)) return null;
+  function close() {
+    if (!locked.current) setOpen(false);
+  }
+  async function submit() {
+    if (locked.current) return;
+    locked.current = true;
+    setSaving(true);
+    try {
+      await saveToCloset(item);
+      setOpen(false);
+    } catch (error) {
+      setIssue(error instanceof ApiError ? error.message : '保存失败，请核对衣橱后重试。');
+    } finally {
+      locked.current = false;
+      setSaving(false);
+    }
+  }
+  return (
+    <View style={[s.row, { width: '100%' }]}>
+      <Button
+        title="主单品加入衣橱"
+        icon="hanger"
+        onPress={() => {
+          setIssue('');
+          setOpen(true);
+        }}
+      />
+      {open && (
+        <Sheet title="确认入橱" close={close}>
+          <Photo item={item} height={180} />
+          <Text style={s.label}>
+            {categories[item.category]} · {item.name}
+          </Text>
+          <Text style={s.body}>
+            已经拥有这件衣物吗？确认后照片和资料会同步到当前账号。还在考虑购买时，可以先搭配。
+          </Text>
+          {!!issue && <Text style={s.notice}>{issue}</Text>}
+          <View style={s.row}>
+            <Button title="暂不入橱" disabled={saving} onPress={close} />
+            <Button black title="确认加入衣橱" disabled={saving || syncing} onPress={submit} />
+          </View>
+        </Sheet>
+      )}
+    </View>
   );
 }

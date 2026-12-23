@@ -320,6 +320,7 @@ export function Page({ children }: { children: React.ReactNode }) {
   );
 }
 export function Sheet({
+  footer,
   title,
   close,
   children,
@@ -327,6 +328,7 @@ export function Sheet({
   title: string;
   close: () => void;
   children: React.ReactNode;
+  footer?: React.ReactNode;
 }) {
   const insets = useSafeAreaInsets();
   return (
@@ -347,6 +349,7 @@ export function Sheet({
           >
             {children}
           </ScrollView>
+          {footer}
         </View>
       </KeyboardAvoidingView>
     </Modal>

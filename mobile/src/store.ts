@@ -367,6 +367,12 @@ export function save(changes: Partial<Pick<Library, 'owned' | 'preference' | 'ga
   update({ ...changes, gapAnswers, ...(changes.owned && { warning: '' }) });
   return persist();
 }
+// Capture the account lifetime before starting a series of asynchronous operations.
+export function wardrobeGuard() {
+  const version = epoch;
+  return () => version === epoch && !!accountId;
+}
+
 export async function changeGarment(action: 'create' | 'edit' | 'remove', item: Item) {
   const version = epoch;
   if (get().syncing) throw new ApiError('正在同步衣橱，请稍后再试。');

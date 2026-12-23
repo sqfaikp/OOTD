@@ -8,7 +8,7 @@ import { describeProfile } from './profile';
 import { images } from './images';
 import { LookPreview, Action, Button, Photo, Tap, s, Sheet, ink } from './ui';
 import { Editor } from './Editor';
-import { Detail } from './photos';
+import { AddMainToCloset, Detail } from './photos';
 import { Recreate } from './Recreate';
 import { originalSession } from './wardrobe';
 
@@ -203,6 +203,9 @@ export const Results = memo(function Results({
       )}
       <View style={{ gap: 4 }}>
         <Text style={s.body}>{reason}</Text>
+        {query.main && items.some((item) => item.id === query.main?.id) && (
+          <AddMainToCloset key={query.main.id} item={query.main} />
+        )}
         <Text style={s.muted}>
           {rendered
             ? 'Seedream 试穿 · AI 生成，仅供参考'

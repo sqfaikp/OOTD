@@ -44,6 +44,13 @@ try {
     }
     if (/^https?:/.test(r.url()) && !r.url().startsWith('http://127.0.0.1:')) errors.push(r.url());
   });
+  async function pickFiles(label, files) {
+    const chooser = page.waitForEvent('filechooser');
+    await button(label);
+    const picker = await chooser;
+    assert.equal(picker.isMultiple(), Array.isArray(files));
+    await picker.setFiles(files);
+  }
   await page.goto(endpoint);
   const visible = (txt) => page.getByText(txt, { exact: true }).last().waitFor();
   const button = (name) => page.getByRole('button', { name, exact: true }).last().click();
@@ -113,6 +120,7 @@ try {
     await fill('年龄', '36');
     await shot('profile-editor');
     await button('保存画像');
+    await page.getByLabel('年龄', { exact: true }).waitFor({ state: 'detached' });
     await visible('169 cm · 68.5 kg · 健壮 · 36 岁');
     await page.reload();
     await visible('169 cm · 68.5 kg · 健壮 · 36 岁');
@@ -218,6 +226,7 @@ try {
     await button('我的画像');
     await fill('年龄', '42');
     await button('保存画像');
+    await page.getByLabel('年龄', { exact: true }).waitFor({ state: 'detached' });
     await visible('169 cm · 68.5 kg · 健壮 · 42 岁');
     await tab('AI 搭配');
     await button('按新画像试穿');
@@ -323,6 +332,44 @@ try {
       undefined,
       undefined,
     ]);
+    await tab('衣橱');
+    await button('添加衣物');
+    await pickFiles('批量选图', ['assets/knit.jpg', 'assets/W01.jpg']);
+    await visible('批量入橱 · 2 件');
+    await pickFiles('再拍一件', 'assets/W02.jpg');
+    await visible('批量入橱 · 3 件');
+    await page.getByTestId('draft-3').getByRole('button', { name: '下装' }).click();
+    await button('批量识别');
+    await visible('确认识别 2 张');
+    await button('返回核对');
+    await button('批量识别');
+    await button('确认识别 2 张');
+    await visible('本次识别成功 2 / 2，请核对名称和类别。');
+    await visible('清单或衣橱中有同类同名衣物，保留会新增一件。');
+    await page.getByLabel('第 2 件名称').fill('批量测试外套');
+    await page.getByTestId('draft-2').getByRole('button', { name: '外套' }).click();
+    await shot('batch-review');
+    // Interrupt the second save. The first item must not be resubmitted.
+    const ids = [];
+    await page.route('**/v1/garments', (route) => {
+      const request = route.request();
+      if (request.method() !== 'POST') return route.continue();
+      ids.push(request.postDataJSON().id);
+      return ids.length === 2 ? route.abort() : route.continue();
+    });
+    await button('确认入橱 3 件');
+    await visible('已入橱 1 件，剩余衣物尚未完成，请检查提示。');
+    await button('确认入橱 2 件');
+    await visible('7 件');
+    assert.equal(ids.length, 4);
+    assert.equal(ids[1], ids[2]);
+    assert.equal(new Set(ids).size, 3);
+    await tab('我的');
+    await visible('已同步');
+    await page.reload();
+    await tab('衣橱');
+    await visible('批量测试外套');
+    await visible('7 件');
     assert.deepEqual(errors, []);
     console.log(
       'PASS: simulated vision, AI plans, wardrobe recreation, persisted chat and rendered favorites, profile editing, consent, version isolation and new upload pixel round-trip',
@@ -389,7 +436,16 @@ try {
     assert.ok(await page.getByRole('button', { name: '采用复刻搭配' }).isDisabled());
     await button('选择下装');
     await button('浅灰米色水墨迷彩工装裤');
+    // The result renders before IndexedDB commits. Wait for the matching library write.
+    const recreated = page.waitForResponse(
+      (r) =>
+        r.url().endsWith('/v1/library') &&
+        r.request().method() === 'PUT' &&
+        r.ok() &&
+        r.request().postData()?.includes('衣橱复刻'),
+    );
     await button('采用复刻搭配');
+    await recreated;
     await visible('衣橱复刻');
     await visible('浅灰米色水墨迷彩工装裤');
     await page.reload();
@@ -704,6 +760,33 @@ try {
     await visible('橄榄绿工装裤');
     await visible('白色 T 恤');
     assert.equal(await page.getByText('深棕短靴', { exact: true }).count(), 0);
+    await button('新对话');
+    await photo();
+    await button('上衣');
+    await page.getByLabel('单品名称', { exact: true }).fill('试搭针织衫');
+    await button('确认使用');
+    await button('主单品加入衣橱');
+    await button('暂不入橱');
+    await tab('衣橱');
+    await visible('8 件');
+    await tab('AI 搭配');
+    await button('预览搭配');
+    await button('主单品加入衣橱');
+    await button('确认加入衣橱');
+    await visible('主单品 · 衣橱');
+    await tab('衣橱');
+    await visible('9 件');
+    await visible('试搭针织衫');
+    await button('添加衣物');
+    await pickFiles('连续拍照', 'assets/W01.jpg');
+    await pickFiles('再拍一件', 'assets/W02.jpg');
+    await visible('批量入橱 · 2 件');
+    await shot('batch-camera');
+    await button('移除第 1 件');
+    await visible('批量入橱 · 1 件');
+    await button('关闭');
+    await button('放弃清单');
+    await visible('9 件');
     for (const operation of [
       'POST auth',
       'GET library',
