@@ -677,19 +677,24 @@ try {
     await visible('8 件');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
     await tab('我的');
+    // The background count updates before the write. The sheet closes after IndexedDB commits.
+    const clearAndReload = async (action, count) => {
+      const sheetNote = page.getByText('清单可能包含已移出衣橱的单品。');
+      await sheetNote.waitFor();
+      await button(action);
+      await button('确认清空');
+      await sheetNote.waitFor({ state: 'detached' });
+      await visible(count);
+      await page.reload();
+      await visible('已同步');
+      await visible(count);
+    };
     await button('历史对话');
-    await button('清空历史');
-    await button('确认清空');
-    await visible('0 条 · 最多 50 条');
-    await page.reload();
-    await visible('0 条 · 最多 50 条');
+    await clearAndReload('清空历史', '0 条 · 最多 50 条');
     await visible('1 套 · 收藏图长期保留');
     await button('我的收藏');
-    await button('清空收藏');
-    await button('确认清空');
-    await visible('0 套 · 收藏图长期保留');
-    await page.reload();
-    await visible('0 套 · 收藏图长期保留');
+    await clearAndReload('清空收藏', '0 套 · 收藏图长期保留');
+    await visible('0 条 · 最多 50 条');
     for (const operation of [
       'POST auth',
       'GET library',

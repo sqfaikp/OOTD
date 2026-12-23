@@ -1,6 +1,6 @@
 # OOTD 后续工作与验收
 
-**当前优先级是把开发环境安全迁到 Mac，再完成 iPhone 真机验证。** Windows 源环境保留到迁移验收完成。以下顺序用于安排工作，不代表迁移已经执行。
+**当前优先级是 iPhone 15 Pro 安装与真机验证。** Mac 代码迁移、环境回归和真实 AI 接口首轮验证见[项目进度](PROJECT_STATUS.md)。第 1 至 3 节保留作历史参考，旧用户数据不迁移。
 
 ## 1. 准备完整代码
 
@@ -28,7 +28,7 @@ python -m pytest -q
 ruff check .
 ```
 
-这些是 Mac 待执行的步骤。Windows 测试记录见[项目进度](PROJECT_STATUS.md)。不要跨系统复制 `.venv`、`node_modules` 或 Docker 数据目录。
+Mac 已通过上述基础检查。不要跨系统复制 `.venv`、`node_modules` 或 Docker 数据目录。
 
 ## 3. 单独迁移用户数据
 
