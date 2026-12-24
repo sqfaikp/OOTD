@@ -2,7 +2,17 @@
 
 ## 移动端项目交接
 
-从[开发指南](../AGENTS.md)开始。依次查看[项目进度](PROJECT_STATUS.md)、[决策记录](DECISIONS.md)、[系统架构](ARCHITECTURE.md)和[迁移与后续工作](ROADMAP.md)。下文的 5178 端口和离线 HTML 用于早期网页原型。当前移动端请看[启动说明](../mobile/README.md)。
+在 OOTD 仓库根目录打开新对话或 Agent，确保它能读取当前工作区。首次在另一台设备接手时，确认所选分支包含 [CORE.md](memory/CORE.md) 和 [ACTIVE_CONTEXT.md](memory/ACTIVE_CONTEXT.md)。
+
+**先检查，等待确认**
+
+> 继续 OOTD 项目。请先读 AGENTS.md、docs/memory/CORE.md 和 docs/memory/ACTIVE_CONTEXT.md，核对 Git 分支、最新提交和未提交改动。按需通过 docs/memory/INDEX.md 查阅业务文档。用中文概括当前进度、阻塞和下一步计划，先不要修改文件。
+
+**直接开发指定功能**
+
+> 继续 OOTD 项目。请先读 AGENTS.md、docs/memory/CORE.md 和 docs/memory/ACTIVE_CONTEXT.md，核对 Git 状态。按 docs/memory/INDEX.md 选读相关业务文档，完成【填写本次任务】并验证。按需更新两层记忆，不记录聊天历史。
+
+当前移动端请看[启动说明](../mobile/README.md)。下文的 5178 端口和离线 HTML 用于早期网页原型。
 
 ## 体验 DeepSeek 和 Seedream 版
 

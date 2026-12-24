@@ -8,6 +8,8 @@
 | --- | --- | --- |
 | ![穿搭清单](mobile/screenshots/match.png) | ![购物对比](mobile/screenshots/purchase.png) | ![衣橱缺口](mobile/screenshots/gaps.png) |
 
+新对话或更换 Agent 时，请从[开发指南](AGENTS.md)和[交接提示词](docs/README.md#移动端项目交接)开始。
+
 ## 快速开始
 
 先安装 Node.js 24、Python 3.13 和 Docker Desktop，并启动 Docker。在项目根目录用 PowerShell 启动本机免费规则版，无需模型或短信密钥。

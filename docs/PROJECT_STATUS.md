@@ -1,6 +1,6 @@
 # OOTD 项目进度
 
-交接基线为 `develop` 上的 `f8881cd`，包含账号同步提交 `fe9cc51` 和独立 iPhone 测试入口。文档提交会使分支继续前进。接手时用 `git status -sb` 和 `git log -5 --oneline` 核对实际版本。
+接手时先看[当前工作](memory/ACTIVE_CONTEXT.md)，用 `git status -sb` 和 `git log -1 --oneline` 核对实际版本。
 
 **Mac 开发环境和真实 AI 接口已完成首轮验证，下一步为 iPhone 15 Pro 签名安装及真机验收。** 已完成代码迁移，按项目负责人决定不迁移旧用户数据。
 
